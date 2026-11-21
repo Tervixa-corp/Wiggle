@@ -1603,3 +1603,190 @@
   outline: 2px solid color-mix(in srgb, var(--fb-text) 30%, transparent);
   outline-offset: -2px;
 }
+
+/* Modern side list: New chat / New project, above the session search. */
+:root[data-ui='modern'] .wg-side-actions {
+  display: grid;
+  gap: 4px;
+  padding: 6px 10px 8px;
+  border-bottom: 1px solid var(--fb-border);
+}
+
+:root[data-ui='modern'] .wg-side-action-primary,
+:root[data-ui='modern'] .wg-side-action {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--fb-border);
+  border-radius: var(--fb-radius);
+  background: transparent;
+  color: var(--fb-text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+:root[data-ui='modern'] .wg-side-action-primary {
+  border-color: color-mix(in srgb, var(--fb-brand) 45%, var(--fb-border));
+  background: color-mix(in srgb, var(--fb-brand) 14%, transparent);
+  color: var(--fb-text);
+}
+
+:root[data-ui='modern'] .wg-side-action-primary:hover,
+:root[data-ui='modern'] .wg-side-action:hover {
+  background: var(--fb-raised);
+}
+
+/* The modern tab strip is the 44px Chrome-style row. */
+:root[data-ui='modern'] .wg-tabstrip {
+  min-height: var(--fb-tabbar);
+  height: var(--fb-tabbar);
+}
+
+/* Top row: Code/Chat switch + session/file tabs + new tab, Freebuff style. */
+:root[data-ui='modern'] .wg-titlebar-left {
+  flex: 1;
+  min-width: 0;
+  gap: 10px;
+}
+
+:root[data-ui='modern'] .wg-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  padding: 2px;
+  flex: none;
+  border: 1px solid var(--fb-border);
+  border-radius: 999px;
+  background: var(--fb-surface);
+}
+
+:root[data-ui='modern'] .wg-mode-switch button {
+  height: 22px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fb-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+:root[data-ui='modern'] .wg-mode-switch button:hover {
+  color: var(--fb-text);
+}
+
+:root[data-ui='modern'] .wg-mode-switch button.is-active {
+  background: var(--fb-raised);
+  color: var(--fb-text);
+}
+
+:root[data-ui='modern'] .wg-titlebar .wg-tabstrip {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  min-height: 28px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  gap: 2px;
+  overflow-x: auto;
+}
+
+:root[data-ui='modern'] .wg-titlebar .wg-tab {
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fb-muted);
+  font-size: 12px;
+  padding: 0 8px;
+  max-width: 220px;
+}
+
+:root[data-ui='modern'] .wg-titlebar .wg-tab:hover {
+  background: var(--fb-surface);
+  color: var(--fb-text);
+}
+
+:root[data-ui='modern'] .wg-titlebar .wg-tab.is-active {
+  background: var(--fb-surface-2);
+  border-color: var(--fb-border);
+  color: var(--fb-text);
+}
+
+:root[data-ui='modern'] .wg-tab-new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fb-muted);
+  cursor: pointer;
+}
+
+:root[data-ui='modern'] .wg-tab-new:hover {
+  background: var(--fb-surface);
+  color: var(--fb-text);
+}
+
+:root[data-ui='modern'] .wg-side-actions {
+  padding-top: 4px;
+}
+
+:root[data-ui='modern'] .wg-side-workspace {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--fb-radius);
+  background: transparent;
+  color: var(--fb-muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+:root[data-ui='modern'] .wg-side-workspace span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-ui='modern'] .wg-side-workspace:hover {
+  background: var(--fb-surface);
+  color: var(--fb-text);
+}
+
+:root[data-ui='modern'] .wg-code-empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--fb-muted);
+  font-size: 13px;
+}
+
+/* The modern focus ring is 2px, and its selector is stronger than the shared
+ * composer rule, so the square textarea outline survived here. The container
+ * already draws a rounded ring; the inner field must not add another. */
+:root[data-ui='modern'] .composer-box textarea:focus-visible,
+:root[data-ui='modern'] .wg-explorer-search input:focus-visible,
+:root[data-ui='modern'] .wg-search:focus-visible {
+  outline: none;
+  box-shadow: none;
+}

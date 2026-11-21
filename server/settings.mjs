@@ -31,6 +31,8 @@ export const SETTINGS_DEFAULTS = {
   theme: 'graphite',
   uiTheme: 'classic',
   uiPalette: 'freebuff',
+  tabLayout: 'vertical',
+  sidebarOrganize: 'grouped',
   density: 'comfortable',
   uiFont: 'inter',
   uiZoom: 100,
@@ -107,6 +109,8 @@ const STRING_LIMITS = {
   theme: 20,
   uiTheme: 20,
   uiPalette: 40,
+  tabLayout: 20,
+  sidebarOrganize: 20,
   density: 20,
   uiFont: 20,
   interfaceLayout: 20,
@@ -168,6 +172,8 @@ const BOOLEAN_KEYS = [
 const ENUMS = {
   theme: ['dark', 'light', 'system', 'obsidian', 'graphite', 'midnight', 'porcelain'],
   uiTheme: ['classic', 'modern'],
+  tabLayout: ['vertical', 'horizontal', 'inbox'],
+  sidebarOrganize: ['list', 'grouped'],
   uiPalette: [
     'freebuff',
     'nord',

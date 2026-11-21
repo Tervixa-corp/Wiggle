@@ -165,6 +165,10 @@ export interface WiggleSettings {
   uiTheme: 'classic' | 'modern';
   /** Premium palette id applied on top of the modern interface. */
   uiPalette: string;
+  /** Classic layout mode: opencode's vertical column, horizontal tabs or inbox. */
+  tabLayout: 'vertical' | 'horizontal' | 'inbox';
+  /** Classic session grouping: a flat list or recency bands. */
+  sidebarOrganize: 'list' | 'grouped';
   density: 'comfortable' | 'compact';
   uiFont: string;
   uiZoom: number;
@@ -448,7 +452,7 @@ export function useWiggleStore() {
   const [centerView, setCenterView] = useState<'chat' | 'agents'>('chat');
   const startupApplied = useRef(false);
   const [activeFilePath, setActiveFilePath] = useState<string | null>(null);
-  const [auxTab, setAuxTab] = useState<'inspector' | 'terminal' | 'browser'>('inspector');
+  const [auxTab, setAuxTab] = useState<'files' | 'inspector' | 'terminal' | 'browser'>('files');
   const [showSidebar, setShowSidebar] = useState(true);
   const [showAux, setShowAux] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -640,6 +644,8 @@ export function useWiggleStore() {
     root.dataset.theme = theme;
     root.dataset.themeChoice = chosen;
     root.dataset.ui = settings?.uiTheme === 'modern' ? 'modern' : 'classic';
+    root.dataset.tabLayout = settings?.tabLayout || 'vertical';
+    root.dataset.sidebarOrganize = settings?.sidebarOrganize || 'grouped';
     root.dataset.palette = settings?.uiPalette || 'freebuff';
     root.dataset.density = settings?.density || 'comfortable';
     root.dataset.font = settings?.uiFont || 'inter';
@@ -656,6 +662,8 @@ export function useWiggleStore() {
     settings?.theme,
     settings?.uiTheme,
     settings?.uiPalette,
+    settings?.tabLayout,
+    settings?.sidebarOrganize,
     settings?.density,
     settings?.uiFont,
     settings?.contrast,

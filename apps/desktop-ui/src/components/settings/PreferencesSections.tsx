@@ -83,6 +83,38 @@ export const GeneralSection: React.FC<SectionProps> = ({ store, notify }) => {
         </Row>
       </Group>
 
+      <Group title="Layout">
+        <Row
+          title="Tab layout"
+          description="Classic appearance only. Side tabs keep the session list in the left column; top tabs move sessions above the transcript; inbox lists sessions with their message counts."
+        >
+          <Segmented
+            label="Tab layout"
+            value={settings.tabLayout ?? 'vertical'}
+            onChange={(next) => void save({ tabLayout: next as WiggleSettings['tabLayout'] })}
+            options={[
+              { value: 'vertical', label: 'Side tabs' },
+              { value: 'horizontal', label: 'Top tabs' },
+              { value: 'inbox', label: 'Inbox' },
+            ]}
+          />
+        </Row>
+        <Row
+          title="Organise sidebar"
+          description="Group sessions into recency bands instead of one flat list. The session store keeps the newest first."
+        >
+          <Segmented
+            label="Organise sidebar"
+            value={settings.sidebarOrganize ?? 'grouped'}
+            onChange={(next) => void save({ sidebarOrganize: next as WiggleSettings['sidebarOrganize'] })}
+            options={[
+              { value: 'grouped', label: 'Grouped' },
+              { value: 'list', label: 'List' },
+            ]}
+          />
+        </Row>
+      </Group>
+
       <Group title="Conversation">
         <Row title="Transcript width" description="Narrower lines are easier to scan; wider lines show more at once.">
           <Segmented

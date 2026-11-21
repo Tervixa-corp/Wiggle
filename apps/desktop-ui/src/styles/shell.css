@@ -230,6 +230,22 @@ body {
   outline-offset: 1px;
 }
 
+/* Rounded containers own their ring. An outline on the square textarea inside a
+ * rounded composer paints a rectangle over the corners, which is what made the
+ * composer look like it lost its radius on click. The ring is drawn by the
+ * container instead, so it follows the container's own radius. */
+.composer-box textarea:focus-visible,
+.wg-search:focus-visible,
+.input-flat:focus-visible,
+.select-flat:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.composer-box:focus-within {
+  box-shadow: 0 0 0 1px var(--wg-line-focus);
+}
+
 .wg-app ::selection {
   background: var(--wg-selection);
 }
@@ -2168,6 +2184,11 @@ body {
   .wg-status-group:last-child .wg-status-item:nth-child(n + 7) {
     display: none;
   }
+  /* Drop the dividers with the items they separate, so the bar cannot end on a
+     dangling separator. */
+  .wg-status-group:last-child .wg-status-sep:nth-child(n + 6) {
+    display: none;
+  }
 }
 
 @media (max-width: 1180px) {
@@ -3633,4 +3654,143 @@ code,
 }
 .usage-swatch-out {
   background: rgba(255, 255, 255, 0.16);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Right-panel explorer (shared)                                              */
+/* -------------------------------------------------------------------------- */
+
+.wg-explorer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.wg-explorer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 30px;
+  padding: 0 10px;
+  flex: none;
+  border-bottom: 0.5px solid var(--wg-line);
+  color: var(--wg-text-3);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.wg-explorer-title {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wg-explorer-count {
+  color: var(--wg-text-4);
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-explorer-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wg-text-4);
+  cursor: pointer;
+}
+
+.wg-explorer-toggle:hover {
+  background: var(--wg-surface-2);
+  color: var(--wg-text);
+}
+
+.wg-explorer-toggle .is-collapsed {
+  transform: rotate(-90deg);
+}
+
+.wg-explorer-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin: 6px 8px;
+  padding: 0 8px;
+  flex: none;
+  border: 1px solid var(--wg-line);
+  border-radius: 4px;
+  color: var(--wg-text-4);
+}
+
+.wg-explorer-search:focus-within {
+  border-color: var(--wg-line-focus);
+}
+
+.wg-explorer-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--wg-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.wg-explorer-search input::placeholder {
+  color: var(--wg-text-4);
+}
+
+.wg-explorer-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 4px 8px;
+}
+
+.wg-explorer-match {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wg-text-2);
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.wg-explorer-match:hover {
+  background: var(--wg-surface-2);
+}
+
+.wg-explorer-match.is-active {
+  background: var(--wg-surface-2);
+  color: var(--wg-text);
+}
+
+.wg-explorer-match span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wg-explorer-empty {
+  padding: 8px 10px;
+  color: var(--wg-text-3);
+  font-size: 12px;
+  line-height: 1.5;
 }
