@@ -1,0 +1,272 @@
+// Token and data model definitions for the native Slint workbench.
+
+export struct SessionItem {
+    id: int,
+    name: string,
+    meta: string,
+    header: string,
+    cwd: string,
+    project: string,
+    active: bool,
+    running: bool,
+    has-branch: bool,
+}
+
+export struct ProjectGroup {
+    path: string,
+    name: string,
+    expanded: bool,
+    active: bool,
+    count: int,
+}
+
+export struct TabItem {
+    session-id: int,
+    title: string,
+    active: bool,
+    running: bool,
+    failed: bool,
+    has-branch: bool,
+}
+
+export struct RightTabItem {
+    id: int,       // 0 Overview, 1 Files, 2 Terminal, 3 Changes, 4 Usage, 5 Commands & Skills
+    label: string,
+    active: bool,
+    badge: string,
+}
+
+export struct ChatLine {
+    role: int,
+    text: string,
+}
+
+export struct DiffLineRow {
+    kind: int, // 0 context, 1 add (+), 2 del (-), 3 hunk (@@)
+    line-num: int,
+    text: string,
+}
+
+export struct TableRowItem {
+    header: bool,
+    cells: [string],
+}
+
+// Structured transcript block matching Freebuff's visual transcript:
+//   kind = 0: User message bubble (right-aligned)
+//   kind = 1: Working / elapsed status header ("Worked for 12s >" + right diff/ready badge)
+//   kind = 2: Thinking / reasoning collapsible block
+//   kind = 3: Assistant prose & optional code block
+//   kind = 4: Terminal command execution block ($ cmd + collapsible output)
+//   kind = 5: File edit / create / patch block (Edit file + colored diff lines)
+//   kind = 6: Read / Search / Fetch / Subagent / Compaction tool block
+//   kind = 7: System / engine diagnostic notice
+export struct TranscriptItem {
+    id: string,
+    kind: int,
+    title: string,
+    subtitle: string,
+    body: string,
+    code-lang: string,
+    code-body: string,
+    diff-lines: [DiffLineRow],
+    table-rows: [TableRowItem],
+    is-heading: bool,
+    heading-level: int,
+    lead-code: string,
+    link-url: string,
+    expanded: bool,
+    running: bool,
+    failed: bool,
+    diff-added: int,
+    diff-removed: int,
+    group-count: int,
+    feedback: int, // 0 none, 1 up, -1 down
+    turn-id: int,
+    hidden-by-turn: bool,
+}
+
+export struct TreeNode {
+    name: string,
+    rel-path: string,
+    meta: string,
+    folder: bool,
+}
+
+export struct OptionItem {
+    value: string,
+    label: string,
+    description: string,
+    selected: bool,
+}
+
+export struct ChangedFileRow {
+    path: string,
+    dir: string,
+    name: string,
+    ext: string,
+    status: string,
+    added: int,
+    removed: int,
+    diff: string,
+    expanded: bool,
+    diff-lines: [DiffLineRow],
+}
+
+export struct TerminalEntryRow {
+    command: string,
+    output: string,
+    status: string,
+    running: bool,
+    failed: bool,
+}
+
+export struct PreviewSiteRow {
+    label: string,
+    url: string,
+}
+
+export struct ProviderRow {
+    name: string,
+    account: string,
+    status: string,
+    stored: bool,
+}
+
+export struct McpRow {
+    name: string,
+    transport: string,
+    target: string,
+    status: string,
+    enabled: bool,
+}
+
+export struct SkillRow {
+    name: string,
+    scope: string,
+    description: string,
+    path: string,
+}
+
+export struct PaletteCard {
+    id: string,
+    label: string,
+    description: string,
+    is-light: bool,
+    swatch-bg: brush,
+    swatch-panel: brush,
+    swatch-accent: brush,
+    selected: bool,
+}
+
+export struct TodoRow {
+    content: string,
+    status: string,
+}
+
+export struct QueueRow {
+    index: int,
+    text: string,
+}
+
+export struct ActivityDay {
+    label: string,
+    count: int,
+    active: bool,
+    today: bool,
+}
+
+export struct FollowupChip {
+    label: string,
+    prompt: string,
+}
+
+// Keyboard focus bookkeeping. Every focusable control reports itself here when it
+// gains focus, so the shell (and `cargo test`) can observe where focus is without
+// wiring a callback per control.
+export global FocusState {
+    // Id of the control that most recently took keyboard focus.
+    in-out property <string> control-id: "";
+    // Incremented on every focus gain, so observers can tell a repeated id
+    // (two controls sharing a label) from a control that simply never reports.
+    in-out property <int> seq: 0;
+
+    public function report(id: string) {
+        seq = seq + 1;
+        control-id = id;
+    }
+}
+
+export global Theme {
+    // --- surfaces ----------------------------------------------------------
+    in-out property <brush> bg: transparent;
+    in-out property <brush> panel: transparent;
+    in-out property <brush> raised: transparent;
+    in-out property <brush> track: transparent;
+    in-out property <brush> ledge: transparent;
+    in-out property <brush> float: transparent;
+    in-out property <brush> surface: transparent;
+    in-out property <brush> surface-2: transparent;
+    in-out property <brush> surface-1: transparent;
+    in-out property <brush> surface-3: transparent;
+    in-out property <brush> line: transparent;
+    in-out property <brush> line-strong: transparent;
+    in-out property <brush> code-bg: transparent;
+
+    // --- text --------------------------------------------------------------
+    in-out property <brush> text: transparent;
+    in-out property <brush> text-2: transparent;
+    in-out property <brush> text-3: transparent;
+    in-out property <brush> text-4: transparent;
+
+    // --- brand & semantic --------------------------------------------------
+    in-out property <brush> accent: transparent;
+    in-out property <brush> on-accent: transparent;
+    in-out property <brush> brand-soft: transparent;
+    in-out property <brush> selection: transparent;
+    in-out property <brush> focus: transparent;
+    in-out property <brush> add: transparent;
+    in-out property <brush> del: transparent;
+    in-out property <brush> warn: transparent;
+    in-out property <brush> on-warn: transparent;
+    in-out property <brush> meter: transparent;
+    in-out property <brush> danger: transparent;
+    in-out property <brush> on-danger: transparent;
+    in-out property <brush> diff-add: transparent;
+    in-out property <brush> diff-del: transparent;
+    in-out property <brush> diff-add-bg: transparent;
+    in-out property <brush> diff-del-bg: transparent;
+
+    // --- typography --------------------------------------------------------
+    // Bundled Freebuff UI & monospace faces (loaded at app root in app.slint).
+    in-out property <string> ui-font: "Inter";
+    in-out property <string> mono-font: "Cascadia Mono";
+    in-out property <length> font-2xs: 10px;
+    in-out property <length> font-xs: 11px;
+    in-out property <length> font-sm: 12px;
+    in-out property <length> font-base: 13px;
+    in-out property <length> font-md: 14px;
+    in-out property <length> font-lg: 15px;
+    in-out property <length> font-xl: 17px;
+    in-out property <length> font-title: 21px;
+    in-out property <length> font-display: 24px;
+
+    // --- geometry ----------------------------------------------------------
+    in-out property <length> inset: 8px;
+    in-out property <length> gap: 0px;
+    in-out property <length> rail: 52px;
+    in-out property <length> tabbar: 44px;
+    in-out property <length> corner: 18px;
+    in-out property <length> sidebar-w: 264px;
+    in-out property <length> aux-w: 384px;
+    in-out property <length> status-h: 22px;
+    in-out property <length> radius-sm: 6px;
+    in-out property <length> radius-md: 8px;
+    in-out property <length> radius-lg: 12px;
+    in-out property <length> row-height: 32px;
+    in-out property <length> caption-height: 30px;
+
+    in-out property <bool> compact: false;
+    in-out property <bool> motion: true;
+    in-out property <int> zoom: 100;
+}

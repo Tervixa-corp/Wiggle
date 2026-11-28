@@ -1,0 +1,952 @@
+// Scrollable transcript, empty-state hero, minimap and scroll-to-bottom pill.
+import {
+    FocusState, FollowupChip, Theme, TodoRow, TranscriptItem
+} from "theme.slint";
+import {
+    ArrowDownGlyph, CheckGlyph, CopyGlyph, ExternalGlyph, FileGlyph,
+    ForkGlyph, FreebuffMarkGlyph, GlobeGlyph, ListGlyph, PencilGlyph, RefreshGlyph,
+    SearchGlyph, SparkleGlyph, TerminalGlyph, ThumbsDownGlyph, ThumbsUpGlyph
+} from "icons.slint";
+import { ColorDiffList, DiffTextView, FbButton } from "components.slint";
+
+export component TranscriptView inherits Rectangle {
+    in property <[TranscriptItem]> items;
+    in property <string> workspace;
+    callback close-all-popovers();
+    in-out property <bool> project-picker-open;
+    in property <string> branch;
+    in-out property <bool> local-env-open;
+    in property <string> model-label;
+    in-out property <bool> model-picker-open;
+    callback send-prompt(string);
+    callback run-review();
+    in-out property <int> settings-section;
+    in-out property <bool> settings-open;
+    in property <bool> is-busy;
+    callback edit-user-message(string);
+    callback copy-text(string);
+    callback toggle-turn-group(int);
+    callback toggle-block(string);
+    callback thumbs-feedback(string, int);
+    callback fork-from-turn(int);
+    callback revert-turn(int);
+    callback open-external(string);
+    in-out property <string> diff-comment-target;
+    in-out property <string> diff-comment-draft;
+    in property <[TodoRow]> todos;
+    in property <[FollowupChip]> followups;
+    property <bool> pin-to-bottom: true;
+
+    vertical-stretch: 1;
+    clip: true;
+
+    // EMPTY HERO SCREEN
+    if root.items.length == 0 : Rectangle {
+        width: parent.width;
+        height: parent.height;
+
+        VerticalLayout {
+            width: min(640px, parent.width - 48px);
+            height: hero-inner.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: max(20px, (parent.height - self.height) / 2 - 12px);
+
+            hero-inner := VerticalLayout {
+                spacing: 16px;
+                alignment: center;
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    Rectangle {
+                        width: 34px; height: 34px; border-radius: 10px;
+                        background: Theme.selection;
+                        border-width: 1px; border-color: Theme.accent;
+                        FreebuffMarkGlyph {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            box: 18px; ink: Theme.accent;
+                        }
+                    }
+                    Text {
+                        text: "What are we building in " + root.workspace + "?";
+                        color: Theme.text;
+                        font-size: Theme.font-title;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                // Workspace / Branch / Provider status chips
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    FbButton {
+                        label: "Workspace: " + root.workspace;
+                        height: 28px;
+                        clicked => { root.close-all-popovers(); root.project-picker-open = true; }
+                    }
+                    if root.branch != "" : FbButton {
+                        label: "Branch: " + root.branch;
+                        height: 28px;
+                        clicked => { root.close-all-popovers(); root.local-env-open = true; }
+                    }
+                    FbButton {
+                        label: root.model-label;
+                        height: 28px;
+                        clicked => { root.close-all-popovers(); root.model-picker-open = true; }
+                    }
+                }
+
+                // 2x2 Quick Starter Cards
+                VerticalLayout {
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 1; height: 64px; border-radius: 10px;
+                            background: h1-t.has-hover ? Theme.raised : Theme.surface;
+                            border-width: 1px; border-color: h1-t.has-hover ? Theme.line-strong : Theme.line;
+                            VerticalLayout {
+                                padding: 11px; spacing: 3px;
+                                Text { text: "Explore this repository"; color: Theme.text; font-size: Theme.font-base; font-weight: 600; }
+                                Text { text: "Map entry points, modules & architecture"; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
+                            }
+                            h1-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.send-prompt("Explore this workspace and summarize its architecture, entry points, and key modules."); }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1; height: 64px; border-radius: 10px;
+                            background: h2-t.has-hover ? Theme.raised : Theme.surface;
+                            border-width: 1px; border-color: h2-t.has-hover ? Theme.line-strong : Theme.line;
+                            VerticalLayout {
+                                padding: 11px; spacing: 3px;
+                                Text { text: "Review git changes"; color: Theme.text; font-size: Theme.font-base; font-weight: 600; }
+                                Text { text: "Inspect modified files for bugs or regressions"; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
+                            }
+                            h2-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.run-review(); }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Rectangle {
+                            horizontal-stretch: 1; height: 64px; border-radius: 10px;
+                            background: h3-t.has-hover ? Theme.raised : Theme.surface;
+                            border-width: 1px; border-color: h3-t.has-hover ? Theme.line-strong : Theme.line;
+                            VerticalLayout {
+                                padding: 11px; spacing: 3px;
+                                Text { text: "Run build & tests"; color: Theme.text; font-size: Theme.font-base; font-weight: 600; }
+                                Text { text: "Detect test suite, execute & diagnose failures"; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
+                            }
+                            h3-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.send-prompt("Identify how this project builds and runs tests, execute the test suite, and report any issues."); }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1; height: 64px; border-radius: 10px;
+                            background: h4-t.has-hover ? Theme.raised : Theme.surface;
+                            border-width: 1px; border-color: h4-t.has-hover ? Theme.line-strong : Theme.line;
+                            VerticalLayout {
+                                padding: 11px; spacing: 3px;
+                                Text { text: "Configure providers & MCP"; color: Theme.text; font-size: Theme.font-base; font-weight: 600; }
+                                Text { text: "Connect API keys, OpenCode auth & tools"; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
+                            }
+                            h4-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.settings-section = 2; root.settings-open = true; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // ACTIVE TRANSCRIPT
+    if root.items.length > 0 : Rectangle {
+        width: parent.width;
+        height: parent.height;
+
+        // The transcript itself is a focus stop: Tab reaches it, the arrow /
+        // page / home / end keys scroll it, and a ring shows it has focus.
+        tx-fs := FocusScope {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            key-pressed(event) => {
+                if event.text == Key.DownArrow || event.text == Key.PageDown {
+                    tx.content-y = min(tx.content-y + 48px, max(0px, tx.content-height - tx.height));
+                    return accept;
+                }
+                if event.text == Key.UpArrow || event.text == Key.PageUp {
+                    tx.content-y = max(0px, tx.content-y - 48px);
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    tx.content-y = 0px;
+                    return accept;
+                }
+                if event.text == Key.End {
+                    tx.content-y = max(0px, tx.content-height - tx.height);
+                    return accept;
+                }
+                return reject;
+            }
+            changed has-focus => {
+                if (self.has-focus) { FocusState.report("transcript"); }
+            }
+        }
+
+        if tx-fs.has-focus : Rectangle {
+            x: 0; y: 0; width: parent.width; height: parent.height;
+            border-width: 1px;
+            border-color: Theme.accent;
+            background: transparent;
+        }
+
+        property <int> item-count-hook: root.items.length;
+        changed item-count-hook => {
+            if root.pin-to-bottom {
+                tx.content-y = min(0px, -(tx.content-height - tx.height));
+            }
+        }
+
+        tx := Flickable {
+            width: parent.width;
+            height: parent.height;
+            content-height: tx-col.preferred-height + 36px;
+            flicked => {
+                root.pin-to-bottom = self.content-y <= -(self.content-height - self.height - 48px);
+            }
+
+            tx-col := VerticalLayout {
+                x: max(18px, (tx.width - min(720px, tx.width - 40px)) / 2);
+                y: 16px;
+                width: min(720px, tx.width - 40px);
+                spacing: 10px;
+
+                for item in root.items : VerticalLayout {
+                    visible: !item.hidden-by-turn;
+                    spacing: 0px;
+
+                // kind == 0: User Message (Right-aligned Freebuff pill bubble + hover Edit/Copy)
+                if item.kind == 0 : VerticalLayout {
+                    spacing: 3px;
+                    Rectangle {
+                        x: max(48px, parent.width - min(parent.width - 48px, max(56px, u-txt.preferred-width + 28px)));
+                        width: min(parent.width - 48px, max(56px, u-txt.preferred-width + 28px));
+                        height: u-col.preferred-height;
+                        border-radius: 12px;
+                        background: Theme.raised;
+                        border-width: 1px;
+                        border-color: Theme.line-strong;
+
+                        u-col := VerticalLayout {
+                            padding-left: 14px; padding-right: 14px;
+                            padding-top: 9px; padding-bottom: 9px;
+                            u-txt := Text {
+                                width: parent.width - 28px;
+                                text: item.body;
+                                color: Theme.text;
+                                font-size: Theme.font-md;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    if !root.is-busy : HorizontalLayout {
+                        height: 18px;
+                        spacing: 4px;
+                        Rectangle { horizontal-stretch: 1; }
+                        Rectangle {
+                            width: 20px; height: 18px; border-radius: 4px;
+                            background: u-ed.has-hover ? Theme.surface-2 : transparent;
+                            PencilGlyph { x: 4.5px; y: 3.5px; box: 11px; ink: u-ed.has-hover ? Theme.text : Theme.text-4; }
+                            u-ed := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.edit-user-message(item.body); }
+                            }
+                        }
+                        Rectangle {
+                            width: 20px; height: 18px; border-radius: 4px;
+                            background: u-cp.has-hover ? Theme.surface-2 : transparent;
+                            CopyGlyph { x: 4.5px; y: 3.5px; box: 11px; ink: u-cp.has-hover ? Theme.text : Theme.text-4; }
+                            u-cp := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.copy-text(item.body); }
+                            }
+                        }
+                    }
+                }
+
+                // kind == 1: Turn Group Header (Freebuff: "Worked for Xm Ys ⌄" on left, "Ready ✓" + "+A -D" pill on right, no bisecting rule)
+                if item.kind == 1 : Rectangle {
+                    height: 28px;
+                    border-radius: 7px;
+                    background: tg-t.has-hover ? Theme.surface-2 : transparent;
+
+                    tg-t := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.toggle-turn-group(item.turn-id); }
+                    }
+
+                    HorizontalLayout {
+                        padding-left: 2px; padding-right: 4px; spacing: 8px;
+                        if item.running : Rectangle {
+                            width: 12px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 8px; height: 8px; border-radius: 4px;
+                                background: Theme.accent;
+                                opacity: Theme.motion ? (0.45 + 0.55 * abs(sin(animation-tick() / 600ms * 180deg))) : 1.0;
+                            }
+                        }
+                        Text {
+                            text: item.title + (item.expanded ? " v" : " >");
+                            color: item.running ? Theme.text : Theme.text-3;
+                            font-size: Theme.font-base;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if !item.running && !item.failed : HorizontalLayout {
+                            spacing: 5px;
+                            Text { text: "Ready"; color: Theme.text-2; font-size: Theme.font-sm; font-weight: 500; vertical-alignment: center; }
+                            Rectangle {
+                                width: 15px; height: 15px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: Theme.brand-soft;
+                                CheckGlyph { x: 2px; y: 2px; box: 11px; ink: Theme.on-accent; }
+                            }
+                        }
+                        if !item.running && item.failed : Text {
+                            text: "Stopped";
+                            color: Theme.danger;
+                            font-size: Theme.font-sm;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        if item.diff-added > 0 || item.diff-removed > 0 : Rectangle {
+                            height: 20px;
+                            y: (parent.height - self.height) / 2;
+                            width: tg-diff.preferred-width;
+                            border-radius: 5px;
+                            background: Theme.surface;
+                            border-width: 1px; border-color: Theme.line;
+                            tg-diff := HorizontalLayout {
+                                padding-left: 6px; padding-right: 6px; spacing: 5px;
+                                Text { text: "+" + item.diff-added; color: Theme.diff-add; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
+                                Text { text: "-" + item.diff-removed; color: Theme.diff-del; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                }
+
+                // kind == 2: Reasoning / Thinking Block (Freebuff SparkleGlyph + clean borderless trigger)
+                if item.kind == 2 : VerticalLayout {
+                    spacing: 4px;
+                    Rectangle {
+                        height: 26px;
+                        border-radius: 6px;
+                        background: thk-t.has-hover ? Theme.surface-2 : transparent;
+                        HorizontalLayout {
+                            padding-left: 4px; padding-right: 6px; spacing: 6px;
+                            Rectangle {
+                                width: 15px;
+                                SparkleGlyph {
+                                    y: (parent.height - self.height) / 2;
+                                    box: 12px;
+                                    ink: item.running ? #60a5fa : Theme.text-3;
+                                }
+                            }
+                            Text {
+                                text: item.title != "" ? item.title : (item.running ? "Thinking…" : "Thought");
+                                color: item.running ? Theme.text-2 : Theme.text-3;
+                                font-size: Theme.font-base;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Text { text: item.expanded ? "v" : ">"; color: Theme.text-4; font-size: Theme.font-xs; vertical-alignment: center; }
+                        }
+                        thk-t := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-block(item.id); } }
+                    }
+                    if item.expanded && item.body != "" : Text {
+                        width: parent.width - 18px;
+                        x: 14px;
+                        text: item.body;
+                        color: Theme.text-3;
+                        font-size: Theme.font-base;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // kind == 3: Assistant Heading / Symbol Bullet / Prose / Code Block / Table + External Link + Msg Footer
+                if item.kind == 3 : asst-col := VerticalLayout {
+                    width: parent.width;
+                    spacing: 8px;
+
+                    if item.body != "" && item.is-heading : Text {
+                        width: parent.width;
+                        text: item.body;
+                        color: Theme.text;
+                        font-size: item.heading-level <= 1 ? Theme.font-title : (item.heading-level == 2 ? Theme.font-xl : Theme.font-lg);
+                        font-weight: 700;
+                        wrap: word-wrap;
+                    }
+
+                    if item.lead-code != "" : HorizontalLayout {
+                        spacing: 8px;
+                        padding-left: item.heading-level > 0 ? 16px : 2px;
+                        Text {
+                            text: item.heading-level > 0 ? "◦" : "•";
+                            color: Theme.accent;
+                            font-size: Theme.font-lg;
+                            font-weight: 700;
+                        }
+                        Rectangle {
+                            height: lc-txt.preferred-height + 4px;
+                            width: lc-txt.preferred-width + 12px;
+                            border-radius: 5px;
+                            background: Theme.code-bg;
+                            border-width: 1px;
+                            border-color: Theme.line-strong;
+                            lc-txt := Text {
+                                text: item.lead-code;
+                                color: Theme.text;
+                                font-family: Theme.mono-font;
+                                font-size: Theme.font-base;
+                                font-weight: 500;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                        if item.body != "" : Text {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            text: item.body;
+                            color: Theme.text;
+                            font-size: Theme.font-lg;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if item.body != "" && !item.is-heading && item.lead-code == "" : Text {
+                        width: parent.width;
+                        text: item.body;
+                        color: Theme.text;
+                        font-size: Theme.font-lg;
+                        wrap: word-wrap;
+                    }
+
+                    if item.link-url != "" : HorizontalLayout {
+                        alignment: start;
+                        Rectangle {
+                            height: 22px;
+                            width: lnk-row.preferred-width;
+                            border-radius: 5px;
+                            background: lnk-t.has-hover ? Theme.raised : Theme.surface;
+                            border-width: 1px; border-color: lnk-t.has-hover ? Theme.accent : Theme.line;
+                            lnk-row := HorizontalLayout {
+                                padding-left: 7px; padding-right: 7px; spacing: 5px;
+                                Rectangle { width: 12px; ExternalGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.accent; } }
+                                Text { text: item.link-url; color: Theme.accent; font-size: Theme.font-xs; vertical-alignment: center; overflow: elide; }
+                            }
+                            lnk-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.open-external(item.link-url); }
+                            }
+                        }
+                    }
+
+                    if item.code-body != "" : Rectangle {
+                        border-radius: 10px;
+                        background: Theme.code-bg;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: code-inner.preferred-height;
+
+                        code-inner := VerticalLayout {
+                            padding: 10px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                height: 22px;
+                                padding-left: 2px; padding-right: 2px;
+                                Text {
+                                    text: item.code-lang != "" ? item.code-lang : "code";
+                                    color: Theme.text-3;
+                                    font-size: Theme.font-sm;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                Rectangle {
+                                    width: 54px;
+                                    height: 22px;
+                                    border-radius: 5px;
+                                    background: cp-t.has-hover ? Theme.raised : Theme.surface;
+                                    border-width: 1px; border-color: Theme.line;
+                                    HorizontalLayout {
+                                        padding-left: 6px; padding-right: 6px; spacing: 4px;
+                                        Rectangle { width: 11px; CopyGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-2; } }
+                                        Text { text: "Copy"; color: Theme.text-2; font-size: Theme.font-xs; vertical-alignment: center; }
+                                    }
+                                    cp-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.copy-text(item.code-body); }
+                                    }
+                                }
+                            }
+                            Text {
+                                width: parent.width - 20px;
+                                text: item.code-body;
+                                color: Theme.text;
+                                font-family: Theme.mono-font;
+                                font-size: Theme.font-base;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    if item.table-rows.length > 0 : Rectangle {
+                        border-radius: 8px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: tbl-col.preferred-height;
+                        clip: true;
+
+                        tbl-col := VerticalLayout {
+                            spacing: 0px;
+                            for trow in item.table-rows : Rectangle {
+                                height: 28px;
+                                background: trow.header ? Theme.surface-2 : transparent;
+                                Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.line; }
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px; spacing: 10px;
+                                    for cell in trow.cells : Text {
+                                        horizontal-stretch: 1;
+                                        text: cell;
+                                        color: trow.header ? Theme.text : Theme.text-2;
+                                        font-size: Theme.font-base;
+                                        font-weight: trow.header ? 600 : 400;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Freebuff msg-footer actions (Copy, Thumbs Up, Thumbs Down, Fork, Revert)
+                    if !item.running && (item.body != "" || item.code-body != "" || item.table-rows.length > 0) : HorizontalLayout {
+                        height: 22px;
+                        spacing: 4px;
+
+                        Rectangle {
+                            width: 24px; height: 22px; border-radius: 5px;
+                            background: m-cp.has-hover ? Theme.surface-2 : transparent;
+                            CopyGlyph { x: 6px; y: 5px; box: 12px; ink: m-cp.has-hover ? Theme.text : Theme.text-4; }
+                            m-cp := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.copy-text(item.body != "" ? item.body : item.code-body); }
+                            }
+                        }
+                        Rectangle {
+                            width: 24px; height: 22px; border-radius: 5px;
+                            background: item.feedback == 1 ? Theme.selection : (m-tu.has-hover ? Theme.surface-2 : transparent);
+                            ThumbsUpGlyph { x: 6px; y: 5px; box: 12px; ink: item.feedback == 1 ? Theme.accent : (m-tu.has-hover ? Theme.text : Theme.text-4); }
+                            m-tu := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.thumbs-feedback(item.id, 1); }
+                            }
+                        }
+                        Rectangle {
+                            width: 24px; height: 22px; border-radius: 5px;
+                            background: item.feedback == -1 ? Theme.surface-3 : (m-td.has-hover ? Theme.surface-2 : transparent);
+                            ThumbsDownGlyph { x: 6px; y: 5px; box: 12px; ink: item.feedback == -1 ? Theme.danger : (m-td.has-hover ? Theme.text : Theme.text-4); }
+                            m-td := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.thumbs-feedback(item.id, -1); }
+                            }
+                        }
+                        Rectangle {
+                            width: 24px; height: 22px; border-radius: 5px;
+                            background: m-fk.has-hover ? Theme.surface-2 : transparent;
+                            ForkGlyph { x: 6px; y: 5px; box: 12px; ink: m-fk.has-hover ? Theme.text : Theme.text-4; }
+                            m-fk := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.fork-from-turn(item.turn-id); }
+                            }
+                        }
+                        Rectangle {
+                            width: 24px; height: 22px; border-radius: 5px;
+                            background: m-rv.has-hover ? Theme.surface-2 : transparent;
+                            RefreshGlyph { x: 6px; y: 5px; box: 11px; ink: m-rv.has-hover ? Theme.warn : Theme.text-4; }
+                            m-rv := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.revert-turn(item.turn-id); }
+                            }
+                        }
+                        if item.subtitle != "" : Text {
+                            text: item.subtitle;
+                            color: Theme.text-4;
+                            font-size: Theme.font-xs;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                }
+
+                // kind == 4: Terminal Command — compact Freebuff-style row
+                // Single-line: ⊞ Run  command-text   with expand chevron
+                if item.kind == 4 : VerticalLayout {
+                    spacing: 0px;
+
+                    // Compact head row (no border card — matches Freebuff)
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 7px;
+                        background: cmd-t.has-hover ? Theme.surface-2 : transparent;
+
+                        cmd-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.toggle-block(item.id); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 4px; padding-right: 8px; spacing: 7px;
+                            Rectangle {
+                                width: 16px;
+                                TerminalGlyph { y: (parent.height - self.height) / 2; box: 13px; ink: item.failed ? Theme.danger : (item.running ? Theme.accent : Theme.text-3); }
+                            }
+                            Text {
+                                text: "Run";
+                                color: item.running ? Theme.accent : Theme.text-2;
+                                font-size: Theme.font-base;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: item.title;
+                                color: Theme.text-3;
+                                font-size: Theme.font-base;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if item.running : Rectangle {
+                                width: 16px;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    x: 2px;
+                                    width: 11px; height: 11px; border-radius: 5.5px;
+                                    border-width: 2px;
+                                    border-color: Theme.accent;
+                                    opacity: Theme.motion ? (0.4 + 0.6 * abs(sin(animation-tick() / 450ms * 180deg))) : 1.0;
+                                }
+                            }
+                        }
+                    }
+
+                    // Expanded command output
+                    if item.expanded && item.body != "" : Rectangle {
+                        border-radius: 6px;
+                        background: Theme.code-bg;
+                        border-width: 1px; border-color: Theme.line;
+                        height: min(220px, cmd-out.preferred-height + 12px);
+                        clip: true;
+                            cmd-out := Text {
+                                x: 8px; y: 6px;
+                                width: parent.width - 16px;
+                                text: item.body;
+                                color: Theme.text-2;
+                                font-family: Theme.mono-font;
+                                font-size: Theme.font-sm;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // kind == 5: File Edit — compact Freebuff-style row
+                    if item.kind == 5 : VerticalLayout {
+                        spacing: 0px;
+
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 7px;
+                            background: edt-t.has-hover ? Theme.surface-2 : transparent;
+
+                            edt-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-block(item.id); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 4px; padding-right: 8px; spacing: 7px;
+                                Rectangle {
+                                    width: 16px;
+                                    PencilGlyph { y: (parent.height - self.height) / 2; box: 13px; ink: Theme.accent; }
+                                }
+                                Text {
+                                    text: item.title;
+                                    color: Theme.text-2;
+                                    font-size: Theme.font-base;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if item.diff-added > 0 : Text { text: "+" + item.diff-added; color: Theme.diff-add; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
+                                if item.diff-removed > 0 : Text { text: "-" + item.diff-removed; color: Theme.diff-del; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
+                            }
+                        }
+
+                        // Expanded diff view with colored green/red lines matching Freebuff
+                        if item.expanded && (item.diff-lines.length > 0 || item.body != "") : Rectangle {
+                            border-radius: 8px;
+                            background: Theme.surface;
+                            border-width: 1px; border-color: Theme.line;
+                            height: diff-wrap.preferred-height;
+
+                            diff-wrap := VerticalLayout {
+                                padding: 6px;
+                                spacing: 4px;
+
+                                if item.diff-lines.length > 0 : ColorDiffList {
+                                    lines: item.diff-lines;
+                                    commentable: true;
+                                    line-clicked(ln, txt) => {
+                                        root.diff-comment-target = item.title + ":" + ln + " | " + txt;
+                                        root.diff-comment-draft = "";
+                                    }
+                                }
+                                if item.diff-lines.length == 0 : DiffTextView {
+                                    raw-diff: item.body;
+                                    compact: true;
+                                }
+                            }
+                        }
+                    }
+
+                    // kind == 6: Read / Search / List / Subagent / Compacted context (semantic Freebuff icons)
+                    if item.kind == 6 : VerticalLayout {
+                        spacing: 3px;
+                        Rectangle {
+                            height: 28px;
+                            border-radius: 7px;
+                            background: tl-t.has-hover ? Theme.surface-2 : transparent;
+
+                            tl-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-block(item.id); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 4px; padding-right: 8px; spacing: 7px;
+                                Rectangle {
+                                    width: 16px;
+                                    if item.subtitle == "compact" : RefreshGlyph {
+                                        y: (parent.height - self.height) / 2;
+                                        box: 13px;
+                                        ink: item.running ? Theme.warn : Theme.accent;
+                                    }
+                                    if item.title == "Read" : FileGlyph {
+                                        y: (parent.height - self.height) / 2;
+                                        box: 13px;
+                                        ink: item.running ? Theme.accent : #60a5fa;
+                                    }
+                                    if item.title == "Fetch" : GlobeGlyph {
+                                        y: (parent.height - self.height) / 2;
+                                        box: 13px;
+                                        ink: item.running ? Theme.accent : #a78bfa;
+                                    }
+                                    if item.title == "Subagent" : SparkleGlyph {
+                                        y: (parent.height - self.height) / 2;
+                                        box: 13px;
+                                        ink: item.running ? Theme.accent : Theme.warn;
+                                    }
+                                    if item.title == "list" || item.title == "glob" : ListGlyph {
+                                        y: (parent.height - self.height) / 2;
+                                        box: 13px;
+                                        ink: item.running ? Theme.accent : Theme.text-3;
+                                    }
+                                    if item.subtitle != "compact" && item.title != "Read" && item.title != "Fetch" && item.title != "Subagent" && item.title != "list" && item.title != "glob" : SearchGlyph {
+                                        y: (parent.height - self.height) / 2;
+                                        box: 13px;
+                                        ink: item.running ? Theme.accent : Theme.text-3;
+                                    }
+                                }
+                            Text {
+                                text: item.title;
+                                color: item.subtitle == "compact" ? Theme.text : Theme.text-2;
+                                font-size: Theme.font-base;
+                                font-weight: item.subtitle == "compact" ? 600 : 500;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if item.subtitle != "" : Text {
+                                text: item.subtitle;
+                                color: item.subtitle == "compact" ? Theme.accent : Theme.text-4;
+                                font-size: Theme.font-sm;
+                                vertical-alignment: center;
+                            }
+                            if item.body != "" : Text {
+                                text: item.expanded ? "v" : ">";
+                                color: Theme.text-4;
+                                font-size: Theme.font-xs;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    if item.expanded && item.body != "" : Rectangle {
+                        border-radius: 7px;
+                        background: Theme.surface-2;
+                        border-width: 1px; border-color: Theme.line;
+                        height: min(200px, tl-out.preferred-height + 12px);
+                        clip: true;
+                        tl-out := Text {
+                            x: 10px; y: 6px;
+                            width: parent.width - 20px;
+                            text: item.body;
+                            color: Theme.text-2;
+                            font-size: Theme.font-sm;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // kind == 7: System / Notice Banner
+                if item.kind == 7 : Rectangle {
+                    border-radius: 8px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: item.failed ? Theme.danger : Theme.line;
+                    height: sys-col.preferred-height;
+
+                    sys-col := VerticalLayout {
+                        padding-left: 10px; padding-right: 10px;
+                        padding-top: 7px; padding-bottom: 7px;
+                        Text {
+                            width: parent.width - 20px;
+                            text: item.body != "" ? item.body : item.title;
+                            color: item.failed ? Theme.danger : Theme.text-3;
+                            font-size: Theme.font-sm;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            // Active Agent Todo Plan Card
+            if root.todos.length > 0 : Rectangle {
+                border-radius: 10px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.line;
+                height: td-col.preferred-height;
+                td-col := VerticalLayout {
+                    padding: 10px; spacing: 5px;
+                    Text { text: "TASK PLAN"; color: Theme.text-3; font-size: Theme.font-2xs; font-weight: 700; letter-spacing: 0.7px; }
+                    for td in root.todos : HorizontalLayout {
+                        spacing: 8px; height: 20px;
+                        Rectangle {
+                            width: 10px;
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 7px; height: 7px; border-radius: 3.5px;
+                                background: td.status == "completed"
+                                    ? Theme.accent
+                                    : (td.status == "in_progress" ? Theme.warn : Theme.text-4);
+                            }
+                        }
+                        Text { text: td.content; color: td.status == "completed" ? Theme.text-3 : Theme.text; font-size: Theme.font-base; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    }
+                }
+            }
+
+            // Suggested Post-Turn Followup Chips
+            if root.followups.length > 0 && !root.is-busy : HorizontalLayout {
+                spacing: 6px;
+                for fp in root.followups : Rectangle {
+                    height: 28px;
+                    width: fp-lbl.preferred-width + 20px;
+                    border-radius: 8px;
+                    background: fp-t.has-hover ? Theme.raised : Theme.surface;
+                    border-width: 1px;
+                    border-color: fp-t.has-hover ? Theme.accent : Theme.line;
+                    fp-lbl := Text {
+                        text: fp.label;
+                        color: fp-t.has-hover ? Theme.accent : Theme.text-2;
+                        font-size: Theme.font-sm;
+                        font-weight: 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    fp-t := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.send-prompt(fp.prompt); }
+                    }
+                }
+            }
+        }
+        }
+
+        // Floating Scroll-to-Bottom Pill when scrolled above bottom
+        if tx.content-height > tx.height + 40px && tx.content-y > -(tx.content-height - tx.height - 60px) : Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: parent.height - 42px;
+            width: 32px;
+            height: 32px;
+            border-radius: 16px;
+            background: Theme.float;
+            border-width: 1px;
+            border-color: Theme.line-strong;
+            ArrowDownGlyph {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                box: 14px; ink: Theme.text;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.pin-to-bottom = true;
+                    tx.content-y = min(0px, -(tx.content-height - tx.height));
+                }
+            }
+        }
+
+        // Transcript Right-Edge Jump Minimap (Freebuff vertical turn bars)
+        if root.items.length > 2 : Rectangle {
+            x: parent.width - 12px;
+            y: 12px;
+            width: 8px;
+            height: max(40px, parent.height - 24px);
+
+            for mitem[midx] in root.items : Rectangle {
+                visible: mitem.kind == 0 || mitem.kind == 1;
+                x: 0px;
+                y: (parent.height - 6px) * (midx / max(1, root.items.length - 1));
+                width: mitem.kind == 0 ? 8px : 5px;
+                height: 3px;
+                border-radius: 1.5px;
+                background: mitem.kind == 0 ? Theme.accent : (map-t.has-hover ? Theme.text-2 : Theme.line-strong);
+
+                map-t := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.pin-to-bottom = false;
+                        tx.content-y = min(0px, -(max(0px, tx.content-height - tx.height)) * (midx / max(1, root.items.length - 1)));
+                    }
+                }
+            }
+        }
+    }
+}

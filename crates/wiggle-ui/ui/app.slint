@@ -1,0 +1,762 @@
+import "./fonts/Inter.ttf";
+import "./fonts/CascadiaMono.ttf";
+
+import {
+    ActivityDay, ChangedFileRow, ChatLine, DiffLineRow, FollowupChip, McpRow,
+    OptionItem, PaletteCard, PreviewSiteRow, ProjectGroup, ProviderRow, QueueRow,
+    RightTabItem, SessionItem, SkillRow, TabItem, TerminalEntryRow, Theme,
+    TodoRow, TranscriptItem, TreeNode
+} from "theme.slint";
+
+export { Theme }
+
+import { ModernShell } from "modern.slint";
+
+export component AppWindow inherits Window {
+    title: "Tervixa Wiggle";
+    no-frame: true;
+    default-font-family: Theme.ui-font;
+    preferred-width: 1320px;
+    preferred-height: 840px;
+    min-width: 960px;
+    min-height: 640px;
+    background: Theme.bg;
+
+    // Id of the control that currently owns keyboard focus (`""` when none does).
+    // Forwarded from the shell so the focus-traversal test can observe Tab moves.
+    out property <string> focused-control: shell.focused-control;
+    out property <int> focus-seq: shell.focus-seq;
+
+    // --- Core workspace & session properties ---
+    in property <[SessionItem]> sessions;
+    in property <[SessionItem]> archived-sessions;
+    in property <[ProjectGroup]> projects;
+    in property <[TabItem]> open-tabs;
+    in property <[RightTabItem]> right-tabs;
+    in property <[TreeNode]> files;
+    in-out property <string> query: "";
+    in-out property <string> active-name: "New chat";
+    in-out property <string> workspace: "workspace";
+    in-out property <string> workspace-full: "";
+    in-out property <string> branch: "main";
+    in-out property <string> model-label: "opencode/beam-free";
+    in-out property <string> effort-label: "Default";
+    in-out property <string> mode-id: "build";
+    in-out property <string> status: "OpenCode · ready";
+    in-out property <string> engine-info: "OpenCode ACP";
+    in-out property <string> tokens-label: "";
+    in-out property <string> elapsed-label: "";
+    in-out property <bool> is-busy: false;
+    in-out property <string> notice: "";
+    in-out property <bool> notice-is-error: false;
+    in-out property <bool> is-maximized: false;
+    in-out property <int> layout-mode: 0;
+    in-out property <int> session-count: 0;
+    in-out property <int> renaming-id: -1;
+    in-out property <string> composer: "";
+    in-out property <[ChatLine]> transcript;
+    in-out property <[TranscriptItem]> items;
+    in-out property <[OptionItem]> models;
+    in-out property <[OptionItem]> efforts;
+    in-out property <[OptionItem]> modes;
+    in-out property <[OptionItem]> slash-commands;
+    in-out property <[OptionItem]> mention-files;
+    in-out property <[OptionItem]> attachments;
+    in-out property <[OptionItem]> palettes;
+    in-out property <[OptionItem]> git-branches;
+    in-out property <[OptionItem]> recent-projects;
+    in-out property <string> model-query: "";
+    in-out property <string> active-palette: "freebuff";
+
+    in-out property <string> current-rel-dir: "";
+    in-out property <string> selected-file-path: "";
+    in-out property <string> selected-file-preview: "";
+    in-out property <[ChangedFileRow]> changed-files;
+    in-out property <string> selected-diff-path: "";
+    in-out property <[DiffLineRow]> selected-diff-lines;
+    in-out property <string> selected-diff-text: "";
+    in-out property <[TerminalEntryRow]> terminal-entries;
+    in-out property <[PreviewSiteRow]> preview-sites;
+    in-out property <[ProviderRow]> providers;
+    in-out property <[McpRow]> mcp-servers;
+    in-out property <[SkillRow]> skills;
+    in-out property <[PaletteCard]> palette-cards;
+    in-out property <[TodoRow]> todos;
+    in-out property <[QueueRow]> queue-items;
+    in-out property <[ActivityDay]> week-days;
+    in-out property <[FollowupChip]> followups;
+
+    in-out property <int> usage-remaining: -1;
+    in-out property <string> usage-tip: "OpenCode engine connected";
+    in-out property <int> usage-used: 0;
+    in-out property <int> usage-limit: 200;
+    in-out property <int> total-sessions-db: 0;
+    in-out property <int> streak-days: 0;
+    in-out property <int> total-adds: 0;
+    in-out property <int> total-dels: 0;
+    in-out property <int> finished-runs: 0;
+    in-out property <int> context-percent: 0;
+    in-out property <string> context-summary: "Context budget ready";
+    in-out property <string> active-provider: "";
+    in-out property <string> last-error: "";
+    in-out property <bool> is-dictating: false;
+    in-out property <bool> can-go-back: false;
+    in-out property <bool> can-go-forward: false;
+
+    in-out property <bool> slash-menu-open: false;
+    in-out property <bool> mention-menu-open: false;
+    in-out property <bool> model-picker-open: false;
+    in-out property <int> right-tab: 0;
+    in-out property <bool> sidebar-open: true;
+    in-out property <bool> aux-open: true;
+    in-out property <int> code-chat-mode: 0;
+    in-out property <bool> free-only: false;
+    in-out property <string> approval-mode: "suggest";
+    in-out property <bool> auto-compact: true;
+    in-out property <int> auto-compact-threshold: 80;
+    in-out property <string> daily-hours-label: "0:00";
+    in-out property <string> session-timer-label: "Ready";
+    in-out property <bool> session-paused: false;
+    in-out property <bool> session-stopped-banner: false;
+    in-out property <bool> is-light: false;
+    in-out property <bool> is-compact: false;
+    in-out property <bool> is-high-contrast: false;
+    in-out property <bool> settings-open: false;
+    in-out property <int> settings-section: 0;
+    in-out property <bool> project-picker-open: false;
+    in-out property <bool> help-modal-open: false;
+    in-out property <int> search-focus-tick: 0;
+    in-out property <int> composer-focus-tick: 0;
+    in-out property <int> overlay-close-tick: 0;
+
+    in-out property <string> file-filter: "";
+    in-out property <bool> new-file-open: false;
+    in-out property <string> new-file-name: "";
+    in-out property <string> shell-input: "";
+    in-out property <string> shell-cwd: "";
+    in-out property <bool> shell-running: false;
+    in-out property <string> settings-feedback: "";
+    in-out property <string> api-provider-id: "openai";
+    in-out property <string> api-key-value: "";
+    in-out property <string> new-mcp-name: "";
+    in-out property <string> new-mcp-url: "";
+    in-out property <string> new-mcp-transport: "remote";
+    in-out property <string> new-skill-name: "";
+    in-out property <string> new-skill-desc: "";
+    in-out property <string> new-skill-body: "";
+
+    in-out property <bool> permission-pending: false;
+    in-out property <string> permission-text: "";
+    in-out property <string> permission-detail: "";
+    in-out property <string> permission-diff: "";
+    in-out property <bool> permission-has-always: false;
+    in-out property <string> permission-kind: "other";
+    in-out property <[OptionItem]> permission-options;
+    in-out property <[OptionItem]> diff-comments;
+    in-out property <string> diff-comment-target: "";
+    in-out property <string> diff-comment-draft: "";
+
+    out property <length> dbg-root: root.width;
+    out property <length> dbg-row: root.width - Theme.rail - Theme.inset;
+    out property <length> dbg-centre: root.width - Theme.rail - Theme.inset - Theme.sidebar-w - Theme.aux-w;
+
+    // --- Callbacks ---
+    callback start-drag();
+    callback minimize();
+    callback toggle-maximize();
+    callback close-app();
+    callback go-home();
+    callback nav-back();
+    callback nav-forward();
+    callback toggle-code-chat-mode(int);
+
+    callback select-tab(int);
+    callback close-tab(int);
+    callback close-active-tab();
+    callback new-tab();
+    callback switch-right-tab(int);
+    callback toggle-aux-panel();
+
+    callback new-session();
+    callback new-chat-in-project(string);
+    callback toggle-project-expand(string);
+    callback select-project(string);
+    callback pick-project();
+    callback select-session(int);
+    callback query-changed(string);
+    callback begin-rename(int);
+    callback commit-rename(int, string);
+    callback delete-session(int);
+    callback toggle-archive-session(int);
+    callback create-worktree(string);
+    callback fork-session();
+
+    callback composer-edited(string);
+    callback send-composer(string);
+    callback send-prompt(string);
+    callback cancel-turn();
+    callback resume-last-turn();
+    callback dismiss-stopped-banner();
+    callback remove-queued-turn(int);
+    callback promote-queued-turn(int);
+    callback dictate();
+    callback toggle-block(string);
+    callback toggle-turn-group(int);
+    callback copy-text(string);
+    callback thumbs-feedback(string, int);
+    callback fork-from-turn(int);
+
+    callback select-model(string);
+    callback model-query-changed(string);
+    callback toggle-free-only();
+    callback select-effort(string);
+    callback select-mode(string);
+    callback set-approval-mode(string);
+    callback set-auto-compact(bool);
+    callback set-auto-compact-threshold(int);
+    callback toggle-session-pause();
+    callback checkout-branch(string);
+    callback compact-context();
+    callback run-review();
+    callback pick-attachment();
+    callback remove-attachment(string);
+    callback pick-slash-command(string);
+    callback pick-mention-file(string);
+    callback insert-skill(string);
+
+    callback open-dir-entry(string, bool);
+    callback navigate-dir-up();
+    callback file-filter-changed(string);
+    callback create-file(string);
+    callback attach-preview-file();
+    callback close-file-preview();
+    callback open-in-explorer(string);
+    callback open-external(string);
+    callback run-shell(string);
+    callback stop-shell();
+    callback shell-history(int);
+    callback prompt-history(int);
+    callback clear-terminal();
+    callback open-external-terminal();
+    callback refresh-changes();
+    callback select-changed-file(string);
+    callback toggle-changed-file(string);
+
+    callback select-palette(string);
+    callback toggle-light-theme(bool);
+    callback set-density-compact(bool);
+    callback set-high-contrast(bool);
+    callback save-api-key(string, string);
+    callback launch-auth-login();
+    callback refresh-providers();
+    callback add-mcp-server(string, string);
+    callback add-mcp-server-typed(string, string, string);
+    callback toggle-mcp-server(string, bool);
+    callback remove-mcp-server(string);
+    callback refresh-mcp();
+    callback search-settings(string);
+    callback create-skill(string, string, string);
+    callback restart-engine();
+
+    callback allow-permission();
+    callback allow-always-permission();
+    callback reject-permission();
+    callback answer-permission-option(string);
+    callback add-diff-comment(string, string);
+    callback remove-diff-comment(string);
+    callback edit-user-message(string);
+    callback revert-turn(int);
+
+    FocusScope {
+        width: root.width;
+        height: root.height;
+        // Accelerator scope only: it must not be a stop of its own on the Tab
+        // walk, but it still receives key events bubbling up from the focused
+        // control (capture-key-pressed).
+        focus-on-tab-navigation: false;
+
+        capture-key-pressed(ev) => {
+            if ev.modifiers.control {
+                if ev.text == "t" || ev.text == "T" {
+                    root.new-tab();
+                    return accept;
+                }
+                if ev.text == "w" || ev.text == "W" {
+                    root.close-active-tab();
+                    return accept;
+                }
+                if ev.text == "n" || ev.text == "N" {
+                    root.new-session();
+                    return accept;
+                }
+                if ev.text == "o" || ev.text == "O" {
+                    root.project-picker-open = true;
+                    return accept;
+                }
+                if ev.text == "b" || ev.text == "B" {
+                    root.sidebar-open = !root.sidebar-open;
+                    return accept;
+                }
+                if ev.text == "j" || ev.text == "J" {
+                    if root.aux-open && root.right-tab == 2 {
+                        root.aux-open = false;
+                        root.toggle-aux-panel();
+                    } else {
+                        root.aux-open = true;
+                        root.right-tab = 2;
+                        root.switch-right-tab(2);
+                    }
+                    return accept;
+                }
+                if ev.text == "u" || ev.text == "U" {
+                    root.pick-attachment();
+                    return accept;
+                }
+                if ev.text == "\\" {
+                    root.aux-open = !root.aux-open;
+                    root.toggle-aux-panel();
+                    return accept;
+                }
+                if ev.text == "," {
+                    root.settings-open = !root.settings-open;
+                    return accept;
+                }
+                if ev.text == "f" || ev.text == "F" {
+                    root.sidebar-open = true;
+                    root.search-focus-tick += 1;
+                    return accept;
+                }
+                if ev.text == "k" || ev.text == "K" {
+                    root.settings-open = false;
+                    root.overlay-close-tick += 1;
+                    root.composer-focus-tick += 1;
+                    return accept;
+                }
+            }
+            if ev.text == Key.Escape {
+                if root.settings-open {
+                    root.settings-open = false;
+                    return accept;
+                }
+                if root.help-modal-open {
+                    root.help-modal-open = false;
+                    return accept;
+                }
+                if root.project-picker-open {
+                    root.project-picker-open = false;
+                    return accept;
+                }
+                root.overlay-close-tick += 1;
+                return reject;
+            }
+            return reject;
+        }
+
+        shell := ModernShell {
+            width: root.width;
+            height: root.height;
+            sessions: root.sessions;
+            archived-sessions: root.archived-sessions;
+            projects: root.projects;
+            open-tabs: root.open-tabs;
+            right-tabs: root.right-tabs;
+            files: root.files;
+            query <=> root.query;
+            active-name: root.active-name;
+            workspace: root.workspace;
+            workspace-full: root.workspace-full;
+            branch: root.branch;
+            model-label: root.model-label;
+            effort-label: root.effort-label;
+            mode-id: root.mode-id;
+            status: root.status;
+            engine-info: root.engine-info;
+            tokens-label: root.tokens-label;
+            elapsed-label: root.elapsed-label;
+            is-busy: root.is-busy;
+            notice <=> root.notice;
+            notice-is-error <=> root.notice-is-error;
+            is-maximized: root.is-maximized;
+            session-count: root.session-count;
+            renaming-id: root.renaming-id;
+            composer <=> root.composer;
+            items: root.items;
+            models: root.models;
+            efforts: root.efforts;
+            modes: root.modes;
+            slash-commands: root.slash-commands;
+            mention-files: root.mention-files;
+            attachments: root.attachments;
+            palettes: root.palettes;
+            git-branches: root.git-branches;
+            recent-projects: root.recent-projects;
+            model-query <=> root.model-query;
+            active-palette: root.active-palette;
+            current-rel-dir: root.current-rel-dir;
+            selected-file-path: root.selected-file-path;
+            selected-file-preview: root.selected-file-preview;
+            changed-files: root.changed-files;
+            selected-diff-path: root.selected-diff-path;
+            selected-diff-lines: root.selected-diff-lines;
+            selected-diff-text: root.selected-diff-text;
+            terminal-entries: root.terminal-entries;
+            preview-sites: root.preview-sites;
+            providers: root.providers;
+            mcp-servers: root.mcp-servers;
+            skills: root.skills;
+            palette-cards: root.palette-cards;
+            todos: root.todos;
+            queue-items: root.queue-items;
+            week-days: root.week-days;
+            followups: root.followups;
+            usage-remaining: root.usage-remaining;
+            usage-tip: root.usage-tip;
+            usage-used: root.usage-used;
+            usage-limit: root.usage-limit;
+            total-sessions-db: root.total-sessions-db;
+            streak-days: root.streak-days;
+            total-adds: root.total-adds;
+            total-dels: root.total-dels;
+            finished-runs: root.finished-runs;
+            context-percent: root.context-percent;
+            context-summary: root.context-summary;
+            active-provider: root.active-provider;
+            last-error: root.last-error;
+            is-dictating: root.is-dictating;
+            can-go-back: root.can-go-back;
+            can-go-forward: root.can-go-forward;
+            slash-menu-open <=> root.slash-menu-open;
+            mention-menu-open <=> root.mention-menu-open;
+            model-picker-open <=> root.model-picker-open;
+            right-tab <=> root.right-tab;
+            sidebar-open <=> root.sidebar-open;
+            aux-open <=> root.aux-open;
+            code-chat-mode <=> root.code-chat-mode;
+            free-only <=> root.free-only;
+            approval-mode <=> root.approval-mode;
+            auto-compact: root.auto-compact;
+            auto-compact-threshold: root.auto-compact-threshold;
+            daily-hours-label: root.daily-hours-label;
+            session-timer-label: root.session-timer-label;
+            session-paused: root.session-paused;
+            session-stopped-banner: root.session-stopped-banner;
+            is-light <=> root.is-light;
+            is-compact <=> root.is-compact;
+            is-high-contrast <=> root.is-high-contrast;
+            settings-open <=> root.settings-open;
+            settings-section <=> root.settings-section;
+            project-picker-open <=> root.project-picker-open;
+            help-modal-open <=> root.help-modal-open;
+            search-focus-tick: root.search-focus-tick;
+            composer-focus-tick <=> root.composer-focus-tick;
+            overlay-close-tick: root.overlay-close-tick;
+            file-filter <=> root.file-filter;
+            new-file-open <=> root.new-file-open;
+            new-file-name <=> root.new-file-name;
+            shell-input <=> root.shell-input;
+            shell-cwd: root.shell-cwd;
+            shell-running: root.shell-running;
+            settings-feedback <=> root.settings-feedback;
+            api-provider-id <=> root.api-provider-id;
+            api-key-value <=> root.api-key-value;
+            new-mcp-name <=> root.new-mcp-name;
+            new-mcp-url <=> root.new-mcp-url;
+            new-mcp-transport <=> root.new-mcp-transport;
+            new-skill-name <=> root.new-skill-name;
+            new-skill-desc <=> root.new-skill-desc;
+            new-skill-body <=> root.new-skill-body;
+
+            start-drag => { root.start-drag(); }
+            minimize => { root.minimize(); }
+            toggle-maximize => { root.toggle-maximize(); }
+            close-app => { root.close-app(); }
+            go-home => { root.go-home(); }
+            nav-back => { root.nav-back(); }
+            nav-forward => { root.nav-forward(); }
+            toggle-code-chat-mode(m) => { root.toggle-code-chat-mode(m); }
+
+            select-tab(id) => { root.select-tab(id); }
+            close-tab(id) => { root.close-tab(id); }
+            close-active-tab => { root.close-active-tab(); }
+            new-tab => { root.new-tab(); }
+            switch-right-tab(i) => { root.switch-right-tab(i); }
+            toggle-aux-panel => { root.toggle-aux-panel(); }
+
+            new-session => { root.new-session(); }
+            new-chat-in-project(p) => { root.new-chat-in-project(p); }
+            toggle-project-expand(p) => { root.toggle-project-expand(p); }
+            select-project(p) => { root.select-project(p); }
+            pick-project => { root.pick-project(); }
+            select-session(id) => { root.select-session(id); }
+            query-changed(t) => { root.query-changed(t); }
+            begin-rename(id) => { root.begin-rename(id); }
+            commit-rename(id, n) => { root.commit-rename(id, n); }
+            delete-session(id) => { root.delete-session(id); }
+            toggle-archive-session(id) => { root.toggle-archive-session(id); }
+            create-worktree(b) => { root.create-worktree(b); }
+            fork-session => { root.fork-session(); }
+
+            composer-edited(t) => { root.composer-edited(t); }
+            send-composer(t) => { root.send-composer(t); }
+            send-prompt(t) => { root.send-prompt(t); }
+            cancel-turn => { root.cancel-turn(); }
+            resume-last-turn => { root.resume-last-turn(); }
+            dismiss-stopped-banner => { root.dismiss-stopped-banner(); }
+            remove-queued-turn(i) => { root.remove-queued-turn(i); }
+            promote-queued-turn(i) => { root.promote-queued-turn(i); }
+            dictate => { root.dictate(); }
+            toggle-block(id) => { root.toggle-block(id); }
+            toggle-turn-group(t) => { root.toggle-turn-group(t); }
+            copy-text(t) => { root.copy-text(t); }
+            thumbs-feedback(id, v) => { root.thumbs-feedback(id, v); }
+            fork-from-turn(t) => { root.fork-from-turn(t); }
+
+            select-model(v) => { root.select-model(v); }
+            model-query-changed(q) => { root.model-query-changed(q); }
+            toggle-free-only => { root.toggle-free-only(); }
+            select-effort(v) => { root.select-effort(v); }
+            select-mode(v) => { root.select-mode(v); }
+            set-approval-mode(m) => { root.set-approval-mode(m); }
+            set-auto-compact(v) => { root.set-auto-compact(v); }
+            set-auto-compact-threshold(v) => { root.set-auto-compact-threshold(v); }
+            toggle-session-pause => { root.toggle-session-pause(); }
+            checkout-branch(b) => { root.checkout-branch(b); }
+            diff-comments: root.diff-comments;
+            diff-comment-target <=> root.diff-comment-target;
+            diff-comment-draft <=> root.diff-comment-draft;
+            add-diff-comment(t, b) => { root.add-diff-comment(t, b); }
+            remove-diff-comment(t) => { root.remove-diff-comment(t); }
+            edit-user-message(t) => { root.edit-user-message(t); }
+            revert-turn(t) => { root.revert-turn(t); }
+            compact-context => { root.compact-context(); }
+            run-review => { root.run-review(); }
+            pick-attachment => { root.pick-attachment(); }
+            remove-attachment(v) => { root.remove-attachment(v); }
+            pick-slash-command(v) => { root.pick-slash-command(v); }
+            pick-mention-file(v) => { root.pick-mention-file(v); }
+            insert-skill(n) => { root.insert-skill(n); }
+
+            open-dir-entry(rel, d) => { root.open-dir-entry(rel, d); }
+            navigate-dir-up => { root.navigate-dir-up(); }
+            file-filter-changed(f) => { root.file-filter-changed(f); }
+            create-file(n) => { root.create-file(n); }
+            attach-preview-file => { root.attach-preview-file(); }
+            close-file-preview => { root.close-file-preview(); }
+            open-in-explorer(p) => { root.open-in-explorer(p); }
+            open-external(u) => { root.open-external(u); }
+            run-shell(c) => { root.run-shell(c); }
+            stop-shell => { root.stop-shell(); }
+            shell-history(d) => { root.shell-history(d); }
+            prompt-history(d) => { root.prompt-history(d); }
+            clear-terminal => { root.clear-terminal(); }
+            open-external-terminal => { root.open-external-terminal(); }
+            refresh-changes => { root.refresh-changes(); }
+            select-changed-file(p) => { root.select-changed-file(p); }
+            toggle-changed-file(p) => { root.toggle-changed-file(p); }
+
+            select-palette(v) => { root.select-palette(v); }
+            toggle-light-theme(l) => { root.toggle-light-theme(l); }
+            set-density-compact(c) => { root.set-density-compact(c); }
+            set-high-contrast(h) => { root.set-high-contrast(h); }
+            save-api-key(p, k) => { root.save-api-key(p, k); }
+            launch-auth-login => { root.launch-auth-login(); }
+            refresh-providers => { root.refresh-providers(); }
+            add-mcp-server(n, u) => { root.add-mcp-server(n, u); }
+            add-mcp-server-typed(n, t, u) => { root.add-mcp-server-typed(n, t, u); }
+            toggle-mcp-server(n, e) => { root.toggle-mcp-server(n, e); }
+            remove-mcp-server(n) => { root.remove-mcp-server(n); }
+            refresh-mcp => { root.refresh-mcp(); }
+            search-settings(q) => { root.search-settings(q); }
+            create-skill(n, d, b) => { root.create-skill(n, d, b); }
+            restart-engine => { root.restart-engine(); }
+        }
+
+        // OpenCode Question / Plan / Permission Dock Card
+        if root.permission-pending : Rectangle {
+            x: max(Theme.inset, (root.width - self.width) / 2);
+            y: max(Theme.inset, root.height - self.height - 166px);
+            width: min(620px, root.width - 48px);
+            height: min(root.height - 190px, perm-col.preferred-height + 24px);
+            clip: true;
+            border-radius: 12px;
+            background: Theme.float;
+            border-width: 1px;
+            border-color: Theme.accent;
+
+            perm-col := VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: (root.permission-options.length > 0 ? "Question · " : "Permission requested · ") + root.permission-text;
+                        color: Theme.text;
+                        font-size: Theme.font-md;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                    if root.permission-options.length > 0 : Rectangle {
+                        width: 66px;
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 6px;
+                        background: qdim-t.has-hover ? Theme.raised : Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        Text {
+                            text: "Dismiss";
+                            color: Theme.text-2;
+                            font-size: Theme.font-xs;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        qdim-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.reject-permission(); }
+                        }
+                    }
+                }
+
+                if root.permission-detail != "" : Rectangle {
+                    border-radius: 6px;
+                    background: Theme.code-bg;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    height: perm-det.preferred-height + 12px;
+                    perm-det := Text {
+                        x: 10px;
+                        y: 6px;
+                        width: parent.width - 20px;
+                        text: root.permission-detail;
+                        color: Theme.text-2;
+                        font-size: Theme.font-base;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if root.permission-options.length > 0 : VerticalLayout {
+                    spacing: 4px;
+                    for opt[idx] in root.permission-options : Rectangle {
+                        height: 30px;
+                        border-radius: 7px;
+                        background: qopt-t.has-hover ? Theme.raised : Theme.surface;
+                        border-width: 1px;
+                        border-color: qopt-t.has-hover ? Theme.accent : Theme.line;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 8px;
+                            Text {
+                                text: (idx + 1) + ".";
+                                color: Theme.accent;
+                                font-size: Theme.font-sm;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: opt.label;
+                                color: Theme.text;
+                                font-size: Theme.font-base;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                        }
+                        qopt-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.answer-permission-option(opt.value); }
+                        }
+                    }
+                }
+
+                if root.permission-diff != "" : Rectangle {
+                    border-radius: 6px;
+                    background: Theme.code-bg;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    height: min(140px, perm-diff-t.preferred-height + 12px);
+                    clip: true;
+                    perm-diff-t := Text {
+                        x: 10px;
+                        y: 6px;
+                        width: parent.width - 20px;
+                        text: root.permission-diff;
+                        color: Theme.text-2;
+                        font-family: Theme.mono-font;
+                        font-size: Theme.font-sm;
+                        wrap: word-wrap;
+                    }
+                }
+
+                if root.permission-options.length == 0 : HorizontalLayout {
+                    height: 30px;
+                    spacing: 8px;
+                    alignment: end;
+
+                    Rectangle {
+                        width: 78px;
+                        height: 28px;
+                        border-radius: 7px;
+                        background: reject-touch.has-hover ? Theme.raised : Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line-strong;
+                        Text {
+                            text: "Reject";
+                            color: Theme.text-2;
+                            font-size: Theme.font-base;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        reject-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.reject-permission(); }
+                        }
+                    }
+
+                    if root.permission-has-always : Rectangle {
+                        width: 106px;
+                        height: 28px;
+                        border-radius: 7px;
+                        background: always-touch.has-hover ? Theme.raised : Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line-strong;
+                        Text {
+                            text: "Always allow";
+                            color: Theme.text;
+                            font-size: Theme.font-base;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        always-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.allow-always-permission(); }
+                        }
+                    }
+
+                    Rectangle {
+                        width: 96px;
+                        height: 28px;
+                        border-radius: 7px;
+                        background: allow-touch.has-hover ? Theme.focus : Theme.accent;
+                        Text {
+                            text: "Allow once";
+                            color: Theme.on-accent;
+                            font-size: Theme.font-base;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        allow-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.allow-permission(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -199,7 +199,7 @@ impl McpTransport for StreamableHttpTransport {
             .lines()
             .filter_map(|l| l.strip_prefix("data:"))
             .map(str::trim)
-            .last()
+            .next_back()
             .unwrap_or(text.trim());
         let parsed: JsonRpcResponse = serde_json::from_str(json_payload)?;
         if let Some(err) = parsed.error {

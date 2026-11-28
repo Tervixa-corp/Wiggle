@@ -1,0 +1,51 @@
+// Windows-style minimise / maximise / close buttons for the frameless titlebar.
+import { Theme } from "theme.slint";
+import { MinusGlyph, SquareGlyph, XGlyph } from "icons.slint";
+
+/// One Windows-11 style window button; the titlebar passes its own size.
+component WinBtn inherits Rectangle {
+    in property <int> glyph: 0; // 0 minimise, 1 maximise/restore, 2 close
+    in property <bool> restore: false;
+    callback activate();
+
+    accessible-role: button;
+    accessible-label: root.glyph == 0 ? "Minimize" : (root.glyph == 1 ? (root.restore ? "Restore" : "Maximize") : "Close");
+    background: root.glyph == 2 && touch.has-hover ? Theme.danger : (touch.has-hover ? Theme.raised : transparent);
+    border-radius: 0px;
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.activate(); }
+    }
+
+    if root.glyph == 0 : MinusGlyph {
+        ink: root.glyph == 2 && touch.has-hover ? Theme.on-danger : Theme.text-2;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    if root.glyph == 1 : SquareGlyph {
+        ink: root.glyph == 2 && touch.has-hover ? Theme.on-danger : Theme.text-2;
+        restore: root.restore;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+    if root.glyph == 2 : XGlyph {
+        ink: touch.has-hover ? Theme.on-danger : Theme.text-2;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+export component WindowButtons inherits HorizontalLayout {
+    in property <bool> maximized: false;
+    in property <length> button-width: 46px;
+    in property <length> button-height: 44px;
+    callback minimize();
+    callback toggle-maximize();
+    callback close-app();
+
+    spacing: 0px;
+    WinBtn { width: root.button-width; height: root.button-height; glyph: 0; activate => { root.minimize(); } }
+    WinBtn { width: root.button-width; height: root.button-height; glyph: 1; restore: root.maximized; activate => { root.toggle-maximize(); } }
+    WinBtn { width: root.button-width; height: root.button-height; glyph: 2; activate => { root.close-app(); } }
+}

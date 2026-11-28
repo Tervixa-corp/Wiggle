@@ -1,0 +1,1593 @@
+import {
+    ActivityDay, ChangedFileRow, DiffLineRow, FocusState, OptionItem, PreviewSiteRow,
+    SkillRow, TerminalEntryRow, Theme, TreeNode
+} from "theme.slint";
+import {
+    ActivityGlyph, BranchGlyph, CheckGlyph, CopyGlyph, ExternalGlyph,
+    FileGlyph, FolderGlyph, FolderPlusGlyph, MonitorGlyph, PlusGlyph,
+    RefreshGlyph, SearchGlyph, TerminalGlyph, WarningGlyph, XGlyph
+} from "icons.slint";
+import { ColorDiffList, FbButton } from "components.slint";
+import { ScrollView } from "std-widgets.slint";
+
+component SectionCard inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> clickable: false;
+    callback clicked();
+
+    border-radius: 10px;
+    background: root.clickable && touch.has-hover ? Theme.raised : Theme.surface;
+    border-width: 1px;
+    border-color: root.clickable && touch.has-hover ? Theme.line-strong : Theme.line;
+
+    touch := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TreeRow inherits Rectangle {
+    in property <string> label: "";
+    in property <string> meta: "";
+    in property <bool> folder: false;
+    in property <bool> active: false;
+    callback pick();
+
+    height: 28px;
+    border-radius: 6px;
+    background: root.active ? Theme.surface-2 : (touch.has-hover ? Theme.raised : transparent);
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 7px;
+
+        Rectangle {
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+
+            if root.folder : FolderGlyph {
+                ink: Theme.accent;
+                box: 14px;
+                x: 1px; y: 1px;
+            }
+            if !root.folder : FileGlyph {
+                ink: Theme.text-2;
+                box: 14px;
+                x: 1px; y: 1px;
+            }
+        }
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.text : Theme.text-2;
+            font-size: Theme.font-base;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        Text {
+            text: root.meta;
+            color: Theme.text-3;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pick(); }
+    }
+}
+
+export component RightPanel inherits Rectangle {
+    in-out property <int> right-tab: 0; // 0 Overview, 1 Files, 2 Terminal, 3 Changes, 4 Usage, 5 Commands & Skills
+    in property <string> workspace: "workspace";
+    in property <string> workspace-full: "";
+    in property <string> branch: "main";
+    in property <string> status: "Ready";
+    in property <string> engine-info: "OpenCode ACP";
+    in property <string> model-label: "";
+    in property <string> mode-id: "build";
+    in property <string> effort-label: "Default";
+    in property <bool> is-busy: false;
+
+    // Context & Usage props
+    in property <int> context-percent: 0;
+    in property <string> context-summary: "No tokens yet";
+    in property <int> usage-remaining: -1;
+    in property <int> usage-used: 0;
+    in property <int> usage-limit: 200;
+    in property <string> usage-tip: "";
+    in property <int> total-sessions-db: 0;
+    in property <int> streak-days: 0;
+    in property <[ActivityDay]> week-days;
+
+    // Changes props
+    in property <[ChangedFileRow]> changed-files;
+    in property <int> total-adds: 0;
+    in property <int> total-dels: 0;
+    in property <int> finished-runs: 0;
+    in property <string> selected-diff-path: "";
+    in property <[DiffLineRow]> selected-diff-lines;
+    in property <string> selected-diff-text: "";
+
+    // Files props
+    in property <[TreeNode]> files;
+    in-out property <string> file-filter: "";
+    in property <string> current-rel-dir: "";
+    in property <string> selected-file-path: "";
+    in property <string> selected-file-preview: "";
+    in-out property <bool> new-file-open: false;
+    in-out property <string> new-file-name: "";
+
+    // Terminal props
+    in property <[TerminalEntryRow]> terminal-entries;
+    in-out property <string> shell-input: "";
+    in property <string> shell-cwd: "";
+    in property <bool> shell-running: false;
+    property <bool> split-diff-view: false;
+
+    // Sites / Skills / Commands
+    in property <[PreviewSiteRow]> preview-sites;
+    in property <[OptionItem]> slash-commands;
+    in property <[SkillRow]> skills;
+
+    callback close-panel();
+    callback switch-tab(int);
+    callback open-dir-entry(string, bool);
+    callback navigate-dir-up();
+    callback file-filter-changed(string);
+    callback create-file(string);
+    callback attach-preview-file();
+    callback close-file-preview();
+    callback open-in-explorer(string);
+    callback open-external(string);
+    callback copy-text(string);
+    callback run-shell(string);
+    callback stop-shell();
+    callback shell-history(int);
+    callback clear-terminal();
+    callback open-external-terminal();
+    callback refresh-changes();
+    callback select-changed-file(string);
+    callback toggle-changed-file(string);
+    callback request-diff-comment(string);
+    callback run-review();
+    callback compact-context();
+    callback pick-slash-command(string);
+    callback insert-skill(string);
+    callback open-skill-creator();
+    callback pick-project();
+
+    background: Theme.panel;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 1px;
+        height: parent.height;
+        background: Theme.line;
+    }
+
+    VerticalLayout {
+        padding-left: 1px;
+        spacing: 0px;
+
+        // ============================================================ Tab 0: Overview (Freebuff Inspector Cards)
+        if root.right-tab == 0 : ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding: 14px;
+                spacing: 8px;
+
+                // Environment Card
+                Text {
+                    text: "Environment";
+                    color: Theme.text-2;
+                    font-size: Theme.font-base;
+                    font-weight: 500;
+                }
+                SectionCard {
+                    height: env-col.preferred-height + 20px;
+                    env-col := VerticalLayout {
+                        x: 0px; y: 10px;
+                        width: parent.width;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 9px;
+
+                        HorizontalLayout {
+                            spacing: 9px;
+                            MonitorGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
+                            Text {
+                                text: "This computer";
+                                color: Theme.text;
+                                font-size: Theme.font-md;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: root.is-busy ? "Running" : "Ready";
+                                color: root.is-busy ? Theme.warn : Theme.text-3;
+                                font-size: Theme.font-sm;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: Theme.line; }
+
+                        Rectangle {
+                            height: 24px;
+                            border-radius: 5px;
+                            background: env-ws-t.has-hover ? Theme.raised : transparent;
+                            env-ws-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.switch-tab(1); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 2px;
+                                padding-right: 4px;
+                                spacing: 9px;
+                                FolderGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
+                                Text {
+                                    text: root.workspace;
+                                    color: Theme.text;
+                                    font-size: Theme.font-md;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                Text {
+                                    text: "Files →";
+                                    color: Theme.text-3;
+                                    font-size: Theme.font-sm;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        if root.branch != "" : Rectangle { height: 1px; background: Theme.line; }
+
+                        if root.branch != "" : HorizontalLayout {
+                            spacing: 9px;
+                            BranchGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
+                            Text {
+                                text: root.branch;
+                                color: Theme.text;
+                                font-size: Theme.font-md;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+
+                // Context Progress Section
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    height: 20px;
+                    Text {
+                        text: "Context";
+                        color: Theme.text-2;
+                        font-size: Theme.font-base;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text {
+                        text: root.context-percent + "%";
+                        color: Theme.text-2;
+                        font-size: Theme.font-base;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                    }
+                }
+                Rectangle {
+                    height: 5px;
+                    border-radius: 3px;
+                    background: Theme.track;
+                    Rectangle {
+                        x: 0px; y: 0px;
+                        width: max(root.context-percent > 0 ? 6px : 0px, parent.width * min(100, max(0, root.context-percent)) / 100);
+                        height: parent.height;
+                        border-radius: 3px;
+                        background: root.context-percent >= 85 ? Theme.danger : Theme.text;
+                    }
+                }
+                Rectangle {
+                    height: 24px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.context-percent + "% · " + root.context-summary;
+                            color: Theme.text-3;
+                            font-size: Theme.font-sm;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        FbButton {
+                            label: "Compact";
+                            height: 24px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.compact-context(); }
+                        }
+                    }
+                }
+
+                // Review Card
+                Rectangle { height: 4px; }
+                Text {
+                    text: "Review";
+                    color: Theme.text-2;
+                    font-size: Theme.font-base;
+                    font-weight: 500;
+                }
+                SectionCard {
+                    height: rev-col.preferred-height + 20px;
+                    rev-col := VerticalLayout {
+                        x: 0px; y: 10px;
+                        width: parent.width;
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: root.changed-files.length > 0 ? Theme.warn : Theme.brand-soft;
+
+                                if root.changed-files.length == 0 : CheckGlyph {
+                                    ink: Theme.on-accent;
+                                    box: 12px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                }
+                                if root.changed-files.length > 0 : Text {
+                                    text: "!";
+                                    color: Theme.on-warn;
+                                    font-size: Theme.font-sm;
+                                    font-weight: 800;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            Text {
+                                text: root.changed-files.length > 0 ? "Needs review" : "Ready";
+                                color: Theme.text;
+                                font-size: Theme.font-md;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            FbButton {
+                                label: "Run review";
+                                height: 24px;
+                                clicked => { root.run-review(); }
+                            }
+                        }
+                        Text {
+                            width: parent.width - 24px;
+                            text: root.changed-files.length > 0
+                                ? root.changed-files.length + " modified workspace file(s) ready for OpenCode review."
+                                : "Working tree is clean. Ask OpenCode to audit code or inspect git changes.";
+                            color: Theme.text-2;
+                            font-size: Theme.font-base;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // Changes Summary Card (click opens Tab 3 Changes)
+                Rectangle { height: 4px; }
+                Text {
+                    text: "Changes";
+                    color: Theme.text-2;
+                    font-size: Theme.font-base;
+                    font-weight: 500;
+                }
+                SectionCard {
+                    clickable: true;
+                    height: 40px;
+                    clicked => { root.refresh-changes(); root.switch-tab(3); }
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+
+                        FileGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
+                        Text {
+                            text: root.changed-files.length == 1
+                                ? "1 file"
+                                : root.changed-files.length + " files";
+                            color: Theme.text;
+                            font-size: Theme.font-md;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: "+" + root.total-adds;
+                            color: Theme.diff-add;
+                            font-size: Theme.font-base;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "-" + root.total-dels;
+                            color: Theme.diff-del;
+                            font-size: Theme.font-base;
+                            font-weight: 500;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                // Agents Card
+                Rectangle { height: 4px; }
+                Text {
+                    text: "Agents";
+                    color: Theme.text-2;
+                    font-size: Theme.font-base;
+                    font-weight: 500;
+                }
+                SectionCard {
+                    clickable: true;
+                    height: 40px;
+                    clicked => { root.switch-tab(2); }
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+
+                        ActivityGlyph {
+                            ink: root.is-busy ? Theme.accent : Theme.text-2;
+                            box: 14px;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        Text {
+                            text: root.is-busy
+                                ? "Working · " + root.mode-id
+                                : (root.finished-runs > 0
+                                    ? root.finished-runs + " finished"
+                                    : root.engine-info + " · idle");
+                            color: Theme.text;
+                            font-size: Theme.font-md;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: root.effort-label;
+                            color: Theme.text-3;
+                            font-size: Theme.font-sm;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                // Sites / Previews Card
+                Rectangle { height: 4px; }
+                Text {
+                    text: "Sites & Previews";
+                    color: Theme.text-2;
+                    font-size: Theme.font-base;
+                    font-weight: 500;
+                }
+                if root.preview-sites.length == 0 : SectionCard {
+                    clickable: true;
+                    height: 40px;
+                    clicked => { root.open-in-explorer(root.workspace-full); }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        ExternalGlyph { ink: Theme.text-3; box: 14px; y: (parent.height - self.height) / 2; }
+                        Text {
+                            text: root.workspace;
+                            color: Theme.text-2;
+                            font-size: Theme.font-base;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: "Open folder";
+                            color: Theme.text-3;
+                            font-size: Theme.font-sm;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                for site in root.preview-sites : SectionCard {
+                    clickable: true;
+                    height: 40px;
+                    clicked => { root.open-external(site.url); }
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        ExternalGlyph { ink: Theme.accent; box: 14px; y: (parent.height - self.height) / 2; }
+                        Text {
+                            text: site.label;
+                            color: Theme.text;
+                            font-size: Theme.font-md;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: "Preview";
+                            color: Theme.text-2;
+                            font-size: Theme.font-base;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================ Tab 1: Files & Explorer
+        if root.right-tab == 1 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+
+            // Explorer header actions
+            Rectangle {
+                height: 44px;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 6px;
+
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 6px;
+                        background: up-t.has-hover ? Theme.raised : Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        Text {
+                            text: "↑";
+                            color: Theme.text-2;
+                            font-size: Theme.font-md;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        up-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.navigate-dir-up(); }
+                        }
+                    }
+
+                    // Search box
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 7px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: f-inp.has-focus ? Theme.line-strong : Theme.line;
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 6px;
+                            spacing: 6px;
+                            SearchGlyph { ink: Theme.text-3; box: 12px; y: (parent.height - self.height) / 2; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                f-inp := TextInput {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text <=> root.file-filter;
+                                    changed has-focus => { if (self.has-focus) { FocusState.report("files-search"); } }
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    color: Theme.text;
+                                    font-size: Theme.font-base;
+                                    edited => { root.file-filter-changed(root.file-filter); }
+                                }
+                                if root.file-filter == "" : Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "Filter files…";
+                                    color: Theme.text-3;
+                                    font-size: Theme.font-base;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if root.file-filter != "" : Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: clr-f.has-hover ? Theme.raised : transparent;
+                                XGlyph { ink: Theme.text-3; box: 9px; x: 4.5px; y: 4.5px; }
+                                clr-f := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.file-filter = ""; root.file-filter-changed(""); }
+                                }
+                            }
+                        }
+                    }
+
+                    // New file button
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 6px;
+                        background: nf-t.has-hover ? Theme.raised : Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        PlusGlyph { ink: Theme.text-2; box: 13px; arm: 8px; x: 7.5px; y: 7.5px; }
+                        nf-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.new-file-open = !root.new-file-open; }
+                        }
+                    }
+
+                    // Open folder in Explorer
+                    Rectangle {
+                        width: 28px;
+                        height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 6px;
+                        background: ex-t.has-hover ? Theme.raised : Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        ExternalGlyph { ink: Theme.text-2; box: 13px; x: 7.5px; y: 7.5px; }
+                        ex-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-in-explorer(root.workspace-full); }
+                        }
+                    }
+                }
+            }
+
+            // Current relative path strip
+            Rectangle {
+                height: 24px;
+                background: Theme.surface;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    Text {
+                        text: root.workspace + (root.current-rel-dir == "" ? "" : "/" + root.current-rel-dir);
+                        color: Theme.text-3;
+                        font-size: Theme.font-sm;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // Optional New File inline row
+            if root.new-file-open : Rectangle {
+                height: 36px;
+                background: Theme.surface-2;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 6px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 5px;
+                        background: Theme.code-bg;
+                        border-width: 1px;
+                        border-color: Theme.line-strong;
+                        nf-inp := TextInput {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height;
+                            text <=> root.new-file-name;
+                            changed has-focus => { if (self.has-focus) { FocusState.report("files-new-name"); } }
+                            single-line: true;
+                            vertical-alignment: center;
+                            color: Theme.text;
+                            font-size: Theme.font-base;
+                            accepted => {
+                                root.create-file(root.new-file-name);
+                                root.new-file-name = "";
+                                root.new-file-open = false;
+                            }
+                        }
+                        if root.new-file-name == "" : Text {
+                            x: 8px;
+                            height: parent.height;
+                            text: "path/to/new_file.ext";
+                            color: Theme.text-3;
+                            font-size: Theme.font-sm;
+                            vertical-alignment: center;
+                        }
+                    }
+                    FbButton {
+                        label: "Create";
+                        primary: true;
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => {
+                            root.create-file(root.new-file-name);
+                            root.new-file-name = "";
+                            root.new-file-open = false;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.line; }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 8px;
+                    spacing: 2px;
+                    if root.files.length == 0 : Text {
+                        height: 32px;
+                        text: "No matching files in this directory.";
+                        color: Theme.text-3;
+                        font-size: Theme.font-base;
+                        vertical-alignment: center;
+                    }
+                    for entry in root.files : TreeRow {
+                        label: entry.name;
+                        meta: entry.meta;
+                        folder: entry.folder;
+                        active: entry.rel-path == root.selected-file-path;
+                        pick => { root.open-dir-entry(entry.rel-path, entry.folder); }
+                    }
+                }
+            }
+
+            if root.selected-file-path != "" : Rectangle {
+                height: 260px;
+                background: Theme.code-bg;
+                Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.line; }
+
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 32px;
+                        background: Theme.surface;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 6px;
+                            Text {
+                                text: root.selected-file-path;
+                                color: Theme.text;
+                                font-size: Theme.font-sm;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            FbButton {
+                                label: "Copy path";
+                                subtle: true;
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.copy-text(root.selected-file-path); }
+                            }
+                            FbButton {
+                                label: "+ Attach";
+                                primary: true;
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.attach-preview-file(); }
+                            }
+                            Rectangle {
+                                width: 22px; height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: cl-pv.has-hover ? Theme.raised : transparent;
+                                XGlyph { ink: Theme.text-2; box: 10px; x: 6px; y: 6px; }
+                                cl-pv := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.close-file-preview(); }
+                                }
+                            }
+                        }
+                    }
+                    pv-scroll := ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: start;
+                            width: max(140px, pv-scroll.width - 14px);
+                            padding: 10px;
+                            Text {
+                                text: root.selected-file-preview;
+                                color: Theme.text-2;
+                                font-family: Theme.mono-font;
+                                font-size: Theme.font-sm;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================ Tab 2: Terminal
+        if root.right-tab == 2 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+
+            Rectangle {
+                height: 40px;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 6px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 1px;
+                        Text {
+                            text: "Terminal";
+                            color: Theme.text;
+                            font-size: Theme.font-md;
+                            font-weight: 600;
+                        }
+                        if root.shell-cwd != "" : Text {
+                            text: root.shell-cwd;
+                            color: Theme.text-3;
+                            font-family: Theme.mono-font;
+                            font-size: Theme.font-2xs;
+                            overflow: elide;
+                        }
+                    }
+                    if root.shell-running : FbButton {
+                        label: "Stop";
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.stop-shell(); }
+                    }
+                    FbButton {
+                        label: "git status";
+                        subtle: true;
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.run-shell("git status -sb"); }
+                    }
+                    FbButton {
+                        label: "Clear";
+                        subtle: true;
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.clear-terminal(); }
+                    }
+                    Rectangle {
+                        width: 26px; height: 26px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 6px;
+                        background: ext-term.has-hover ? Theme.raised : transparent;
+                        ExternalGlyph { ink: Theme.text-2; box: 13px; x: 6.5px; y: 6.5px; }
+                        ext-term := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-external-terminal(); }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.line; }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 10px;
+                    spacing: 8px;
+
+                    if root.terminal-entries.length == 0 : VerticalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+                        Text {
+                            text: "No commands executed in this session yet.";
+                            color: Theme.text-2;
+                            font-size: Theme.font-base;
+                            wrap: word-wrap;
+                        }
+                        Text {
+                            text: "Commands run by OpenCode or entered below appear here with live output.";
+                            color: Theme.text-3;
+                            font-size: Theme.font-base;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    for term in root.terminal-entries : Rectangle {
+                        border-radius: 8px;
+                        background: Theme.code-bg;
+                        border-width: 1px;
+                        border-color: term.failed ? Theme.danger : Theme.line;
+                        height: term-box.preferred-height + 14px;
+
+                        term-box := VerticalLayout {
+                            x: 0px; y: 7px;
+                            width: parent.width;
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: "$"; color: Theme.accent; font-family: Theme.mono-font; font-size: Theme.font-base; font-weight: 700; vertical-alignment: center; }
+                                Text {
+                                    text: term.command;
+                                    color: Theme.text;
+                                    font-family: Theme.mono-font;
+                                    font-size: Theme.font-base;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                Text {
+                                    text: term.status;
+                                    color: term.running ? Theme.accent : (term.failed ? Theme.danger : Theme.text-3);
+                                    font-size: Theme.font-xs;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: 20px; height: 20px;
+                                    border-radius: 4px;
+                                    background: cp-t.has-hover ? Theme.raised : transparent;
+                                    CopyGlyph { ink: Theme.text-3; box: 11px; x: 4.5px; y: 4.5px; }
+                                    cp-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.copy-text("$ " + term.command + "\n" + term.output); }
+                                    }
+                                }
+                            }
+                            if term.output != "" : Text {
+                                width: max(120px, parent.width - 20px);
+                                text: term.output;
+                                color: term.failed ? Theme.diff-del : Theme.text-2;
+                                font-family: Theme.mono-font;
+                                font-size: Theme.font-sm;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 44px;
+                background: Theme.surface;
+                Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.line; }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+
+                    Text {
+                        text: "$";
+                        color: Theme.accent;
+                        font-size: Theme.font-md;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        FocusScope {
+                            width: parent.width;
+                            height: parent.height;
+                            focus-on-tab-navigation: false;
+                            capture-key-pressed(ev) => {
+                                if ev.text == Key.UpArrow {
+                                    root.shell-history(-1);
+                                    return accept;
+                                }
+                                if ev.text == Key.DownArrow {
+                                    root.shell-history(1);
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            sh-inp := TextInput {
+                                width: parent.width;
+                                height: parent.height;
+                                text <=> root.shell-input;
+                                changed has-focus => { if (self.has-focus) { FocusState.report("shell-input"); } }
+                                single-line: true;
+                                vertical-alignment: center;
+                                color: Theme.text;
+                                font-family: Theme.mono-font;
+                                font-size: Theme.font-base;
+                                accepted => {
+                                    root.run-shell(root.shell-input);
+                                    root.shell-input = "";
+                                }
+                            }
+                        }
+                        if root.shell-input == "" : Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Run command in " + root.workspace + "…";
+                            color: Theme.text-3;
+                            font-size: Theme.font-base;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    FbButton {
+                        label: "Run";
+                        primary: true;
+                        height: 26px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => {
+                            root.run-shell(root.shell-input);
+                            root.shell-input = "";
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================ Tab 3: Response Changes / Git Diffs
+        if root.right-tab == 3 : VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 0px;
+
+            Rectangle {
+                height: 62px;
+                background: Theme.panel;
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 12px;
+                    padding-top: 10px;
+                    spacing: 4px;
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: "Response changes";
+                            color: Theme.text;
+                            font-size: Theme.font-lg;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        Rectangle {
+                            width: 26px; height: 26px;
+                            border-radius: 6px;
+                            background: rf-t.has-hover ? Theme.raised : transparent;
+                            RefreshGlyph { ink: Theme.text-2; box: 13px; x: 6.5px; y: 6.5px; }
+                            rf-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.refresh-changes(); }
+                            }
+                        }
+                        FbButton {
+                            label: "Review";
+                            height: 26px;
+                            y: (parent.height - self.height) / 2;
+                            clicked => { root.run-review(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: root.changed-files.length + " files changed";
+                            color: Theme.text-3;
+                            font-size: Theme.font-base;
+                        }
+                        Text {
+                            text: "+" + root.total-adds;
+                            color: Theme.diff-add;
+                            font-size: Theme.font-base;
+                            font-weight: 600;
+                        }
+                        Text {
+                            text: "-" + root.total-dels;
+                            color: Theme.diff-del;
+                            font-size: Theme.font-base;
+                            font-weight: 600;
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.line; }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 8px;
+                    spacing: 3px;
+
+                    if root.changed-files.length == 0 : Text {
+                        height: 36px;
+                        text: "Working tree is clean — no uncommitted edits.";
+                        color: Theme.text-3;
+                        font-size: Theme.font-base;
+                        vertical-alignment: center;
+                    }
+
+                    for ch in root.changed-files : VerticalLayout {
+                        spacing: 3px;
+
+                        Rectangle {
+                            height: 30px;
+                            border-radius: 7px;
+                            background: ch.path == root.selected-diff-path ? Theme.surface-2 : (ch-t.has-hover ? Theme.raised : transparent);
+
+                            ch-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.select-changed-file(ch.path); }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 6px;
+                                padding-right: 8px;
+                                spacing: 6px;
+                                Rectangle {
+                                    width: 18px; height: 22px; y: (parent.height - self.height) / 2;
+                                    border-radius: 4px;
+                                    background: ch-exp-t.has-hover ? Theme.surface-3 : transparent;
+                                    Text {
+                                        text: ch.expanded ? "v" : ">";
+                                        color: Theme.text-3;
+                                        font-size: Theme.font-2xs;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    ch-exp-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.toggle-changed-file(ch.path); }
+                                    }
+                                }
+                                if ch.ext != "" : Rectangle {
+                                    width: 28px; height: 18px; y: (parent.height - self.height) / 2;
+                                    border-radius: 4px;
+                                    background: Theme.code-bg;
+                                    border-width: 1px; border-color: Theme.line;
+                                    Text {
+                                        text: ch.ext;
+                                        color: ch.ext == "RS" ? Theme.warn : (ch.ext == "UI" ? Theme.accent : (ch.ext == "TS" || ch.ext == "JS" ? #60a5fa : Theme.text-2));
+                                        font-family: Theme.mono-font;
+                                        font-size: Theme.font-2xs;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Rectangle {
+                                    width: 20px; height: 18px; y: (parent.height - self.height) / 2;
+                                    border-radius: 4px;
+                                    background: ch.status == "??" || ch.status == "A"
+                                        ? Theme.diff-add-bg
+                                        : (ch.status == "D" ? Theme.diff-del-bg : Theme.surface-2);
+                                    Text {
+                                        text: ch.status;
+                                        color: ch.status == "??" || ch.status == "A"
+                                            ? Theme.diff-add
+                                            : (ch.status == "D" ? Theme.diff-del : Theme.warn);
+                                        font-family: Theme.mono-font;
+                                        font-size: Theme.font-xs;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Text {
+                                    text: ch.name;
+                                    color: Theme.text;
+                                    font-size: Theme.font-base;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+                                if ch.dir != "" : Text {
+                                    text: ch.dir;
+                                    color: Theme.text-3;
+                                    font-size: Theme.font-sm;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if ch.dir == "" : Rectangle { horizontal-stretch: 1; }
+                                if ch.added > 0 : Text {
+                                    text: "+" + ch.added;
+                                    color: Theme.diff-add;
+                                    font-size: Theme.font-sm;
+                                    vertical-alignment: center;
+                                }
+                                if ch.removed > 0 : Text {
+                                    text: "-" + ch.removed;
+                                    color: Theme.diff-del;
+                                    font-size: Theme.font-sm;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+
+                        if ch.expanded && ch.diff-lines.length > 0 : Rectangle {
+                            border-radius: 7px;
+                            background: Theme.code-bg;
+                            border-width: 1px; border-color: Theme.line;
+                            height: min(200px, ch-in.preferred-height + 8px);
+                            clip: true;
+                            ScrollView {
+                                width: parent.width; height: parent.height;
+                                ch-in := VerticalLayout {
+                                    padding: 4px;
+                                    ColorDiffList {
+                                        lines: ch.diff-lines;
+                                        commentable: true;
+                                        line-clicked(ln, txt) => {
+                                            root.request-diff-comment(ch.path + ":" + ln + " | " + txt);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.selected-diff-path != "" : Rectangle {
+                height: 280px;
+                background: Theme.code-bg;
+                Rectangle { y: 0px; width: parent.width; height: 1px; background: Theme.line; }
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 30px;
+                        background: Theme.surface;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 6px;
+                            Text {
+                                text: root.selected-diff-path;
+                                color: Theme.text;
+                                font-size: Theme.font-sm;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            FbButton {
+                                label: root.split-diff-view ? "Split" : "Unified";
+                                subtle: true;
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.split-diff-view = !root.split-diff-view; }
+                            }
+                            FbButton {
+                                label: "Copy diff";
+                                subtle: true;
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                clicked => { root.copy-text(root.selected-diff-text); }
+                            }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: start;
+                            padding: 8px;
+                            if !root.split-diff-view : ColorDiffList {
+                                lines: root.selected-diff-lines;
+                                commentable: true;
+                                line-clicked(ln, txt) => {
+                                    root.request-diff-comment(root.selected-diff-path + ":" + ln + " | " + txt);
+                                }
+                            }
+                            if root.split-diff-view : VerticalLayout {
+                                spacing: 1px;
+                                for srow[sidx] in root.selected-diff-lines : Rectangle {
+                                    height: max(sl-t.preferred-height, sr-t.preferred-height) + 4px;
+                                    border-radius: 3px;
+                                    HorizontalLayout {
+                                        spacing: 2px;
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            background: srow.kind == 2 ? Theme.diff-del-bg : transparent;
+                                            sl-t := Text {
+                                                x: 6px; y: 2px; width: max(40px, parent.width - 12px);
+                                                text: srow.kind != 1 ? srow.text : "";
+                                                color: srow.kind == 2 ? Theme.diff-del : (srow.kind == 3 ? Theme.accent : Theme.text-3);
+                                                font-family: Theme.mono-font;
+                                                font-size: Theme.font-2xs;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                        Rectangle { width: 1px; background: Theme.line; }
+                                        Rectangle {
+                                            horizontal-stretch: 1;
+                                            background: srow.kind == 1 ? Theme.diff-add-bg : transparent;
+                                            sr-t := Text {
+                                                x: 6px; y: 2px; width: max(40px, parent.width - 12px);
+                                                text: srow.kind != 2 ? srow.text : "";
+                                                color: srow.kind == 1 ? Theme.diff-add : (srow.kind == 3 ? Theme.accent : Theme.text-2);
+                                                font-family: Theme.mono-font;
+                                                font-size: Theme.font-2xs;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+                                    sp-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.request-diff-comment(root.selected-diff-path + ":" + (srow.line-num > 0 ? srow.line-num : sidx + 1) + " | " + srow.text);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================ Tab 4: Usage & Limits
+        if root.right-tab == 4 : ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding: 14px;
+                spacing: 10px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "Usage & limits";
+                        color: Theme.text;
+                        font-size: Theme.font-xl;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Rectangle {
+                        height: 22px;
+                        width: 82px;
+                        border-radius: 6px;
+                        background: Theme.brand-soft;
+                        Text {
+                            text: "OpenCode";
+                            color: Theme.on-accent;
+                            font-size: Theme.font-sm;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+
+                Text {
+                    text: "Resets daily at 00:00 UTC";
+                    color: Theme.text-3;
+                    font-size: Theme.font-sm;
+                }
+
+                // Zen Free Tier Quota Card
+                SectionCard {
+                    height: zen-c.preferred-height + 24px;
+                    zen-c := VerticalLayout {
+                        x: 0px; y: 12px;
+                        width: parent.width;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+
+                        Text { text: "Zen Free Daily Quota"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                        HorizontalLayout {
+                            Text {
+                                text: root.usage-used + " / " + root.usage-limit + " reqs";
+                                color: Theme.text;
+                                font-size: Theme.font-title;
+                                font-weight: 600;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text {
+                                text: (root.usage-remaining >= 0 ? root.usage-remaining + "% left" : "Unknown");
+                                color: Theme.accent;
+                                font-size: Theme.font-md;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                        }
+                        Rectangle {
+                            height: 6px;
+                            border-radius: 3px;
+                            background: Theme.track;
+                            Rectangle {
+                                x: 0px; y: 0px;
+                                width: parent.width * max(0, min(100, root.usage-remaining)) / 100;
+                                height: parent.height;
+                                border-radius: 3px;
+                                background: Theme.meter;
+                            }
+                        }
+                        Text {
+                            width: parent.width - 28px;
+                            text: root.usage-tip;
+                            color: Theme.text-3;
+                            font-size: Theme.font-sm;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // 7-Day Activity Card
+                SectionCard {
+                    height: act-c.preferred-height + 24px;
+                    act-c := VerticalLayout {
+                        x: 0px; y: 12px;
+                        width: parent.width;
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        spacing: 10px;
+
+                        HorizontalLayout {
+                            Text { text: "Weekly Activity"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text { text: root.streak-days + " day streak"; color: Theme.warn; font-size: Theme.font-base; font-weight: 600; }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            height: 54px;
+                            for day in root.week-days : VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Rectangle {
+                                    vertical-stretch: 1;
+                                    border-radius: 5px;
+                                    background: day.active ? Theme.brand-soft : Theme.track;
+                                    border-width: day.today ? 1px : 0px;
+                                    border-color: Theme.accent;
+                                    Text {
+                                        text: day.count > 0 ? day.count : "";
+                                        color: day.active ? Theme.on-accent : Theme.text-3;
+                                        font-size: Theme.font-xs;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                Text {
+                                    text: day.label;
+                                    color: day.today ? Theme.text : Theme.text-3;
+                                    font-size: Theme.font-xs;
+                                    horizontal-alignment: center;
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.total-sessions-db + " OpenCode sessions stored locally";
+                            color: Theme.text-3;
+                            font-size: Theme.font-sm;
+                        }
+                    }
+                }
+            }
+        }
+
+        // ============================================================ Tab 5: Commands & Skills
+        if root.right-tab == 5 : ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                padding: 12px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text {
+                        text: "Commands & Skills";
+                        color: Theme.text;
+                        font-size: Theme.font-md;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    FbButton {
+                        label: "+ New Skill";
+                        primary: true;
+                        height: 24px;
+                        clicked => { root.open-skill-creator(); }
+                    }
+                }
+
+                Text {
+                    text: "OPENCODE SLASH COMMANDS";
+                    color: Theme.text-3;
+                    font-size: Theme.font-xs;
+                    font-weight: 600;
+                    letter-spacing: 0.7px;
+                }
+                for cmd in root.slash-commands : Rectangle {
+                    height: 44px;
+                    border-radius: 8px;
+                    background: sc-t.has-hover ? Theme.raised : Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+
+                    VerticalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 2px;
+                        Text { text: "/" + cmd.label; color: Theme.accent; font-size: Theme.font-base; font-weight: 600; }
+                        Text { text: cmd.description; color: Theme.text-2; font-size: Theme.font-sm; overflow: elide; }
+                    }
+                    sc-t := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.pick-slash-command(cmd.value); }
+                    }
+                }
+
+                Rectangle { height: 6px; }
+                Text {
+                    text: "INSTALLED SKILLS (" + root.skills.length + ")";
+                    color: Theme.text-3;
+                    font-size: Theme.font-xs;
+                    font-weight: 600;
+                    letter-spacing: 0.7px;
+                }
+                for sk in root.skills : Rectangle {
+                    height: 50px;
+                    border-radius: 8px;
+                    background: sk-t.has-hover ? Theme.raised : Theme.surface;
+                    border-width: 1px;
+                    border-color: Theme.line;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            padding-top: 7px;
+                            padding-bottom: 7px;
+                            spacing: 2px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text { text: sk.name; color: Theme.text; font-size: Theme.font-base; font-weight: 600; }
+                                Text { text: sk.scope; color: Theme.text-3; font-size: Theme.font-xs; vertical-alignment: center; }
+                            }
+                            Text { text: sk.description; color: Theme.text-2; font-size: Theme.font-sm; overflow: elide; }
+                        }
+                        Text {
+                            text: "Insert";
+                            color: Theme.accent;
+                            font-size: Theme.font-sm;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+                    }
+                    sk-t := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.insert-skill(sk.name); }
+                    }
+                }
+            }
+        }
+    }
+}

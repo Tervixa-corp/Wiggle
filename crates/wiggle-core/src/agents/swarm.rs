@@ -1,5 +1,5 @@
 use crate::agents::definitions::{builtin_agent_profiles, AgentRole};
-use crate::agents::runner::AgentRunner;
+use crate::agents::runner::{AgentRunner, AgentRunRequest};
 use crate::config::WiggleConfig;
 use crate::permissions::PermissionGate;
 use crate::plugins::hooks::{HookEvent, HookRunner};
@@ -118,22 +118,22 @@ impl SwarmOrchestrator {
                     hooks: hooks_clone.clone(),
                 };
 
-                let res = AgentRunner::run(
-                    provider.as_ref(),
-                    &model,
-                    &role_system,
-                    vec![ChatMessage {
+                let res = AgentRunner::run(AgentRunRequest {
+                    provider: provider.as_ref(),
+                    model: &model,
+                    system_prompt: &role_system,
+                    initial_messages: vec![ChatMessage {
                         role: MessageRole::User,
                         content: task.goal,
                         tool_call_id: None,
                         tool_calls: vec![],
                     }],
-                    builtin_tool_definitions(),
-                    &ctx,
-                    &hooks_clone,
-                    profile.max_steps,
-                    None,
-                )
+                    tools: builtin_tool_definitions(),
+                    tool_ctx: &ctx,
+                    hooks: &hooks_clone,
+                    max_steps: profile.max_steps,
+                    events: None,
+                })
                 .await;
 
                 let _ = hooks_clone

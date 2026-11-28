@@ -1,0 +1,294 @@
+import { FocusState, Theme, DiffLineRow } from "theme.slint";
+
+// Reusable Freebuff-styled controls shared across ModernShell, RightPanel, and Overlays.
+//
+// Buttons are focusable (`FocusScope`): Tab / Shift+Tab reach them, Enter or Space
+// activates them, and a focus ring marks the current one.
+
+export component FbSwitch inherits Rectangle {
+    in property <bool> checked: false;
+    in property <string> accessible-name: "Toggle";
+    in property <string> focus-id: "switch:" + root.accessible-name;
+    callback toggled();
+
+    accessible-role: switch;
+    accessible-label: root.accessible-name;
+    accessible-checked: root.checked;
+
+    width: 34px;
+    height: 19px;
+    border-radius: 9.5px;
+    background: root.checked ? Theme.accent : Theme.track;
+    border-width: 1px;
+    border-color: root.checked ? Theme.accent : Theme.line-strong;
+
+    Rectangle {
+        x: root.checked ? parent.width - self.width - 2px : 2px;
+        y: (parent.height - self.height) / 2;
+        width: 13px;
+        height: 13px;
+        border-radius: 6.5px;
+        background: root.checked ? Theme.on-accent : Theme.text-2;
+    }
+
+    fs := FocusScope {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        key-pressed(event) => {
+            if event.text == "\n" || event.text == " " {
+                FocusState.control-id = root.focus-id;
+                root.toggled();
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => {
+            if (self.has-focus) { FocusState.report(root.focus-id); }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+
+    if fs.has-focus : Rectangle {
+        x: -2px; y: -2px;
+        width: parent.width + 4px; height: parent.height + 4px;
+        border-radius: root.border-radius + 2px;
+        border-width: 1px;
+        border-color: Theme.accent;
+        background: transparent;
+    }
+}
+
+export component FbButton inherits Rectangle {
+    in property <string> label: "";
+    in property <bool> primary: false;
+    in property <bool> subtle: false;
+    in property <bool> disabled: false;
+    in property <string> focus-id: "button:" + root.label;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.label;
+
+    height: 28px;
+    width: txt.preferred-width + 20px;
+    border-radius: 7px;
+    background: root.disabled
+        ? Theme.surface
+        : (root.primary
+            ? (t.has-hover ? Theme.focus : Theme.brand-soft)
+            : (root.subtle
+                ? (t.has-hover ? Theme.raised : transparent)
+                : (t.has-hover ? Theme.raised : Theme.surface-2)));
+    border-width: root.primary || root.subtle ? 0px : 1px;
+    border-color: t.has-hover ? Theme.line-strong : Theme.line;
+    opacity: root.disabled ? 0.5 : 1.0;
+
+    txt := Text {
+        text: root.label;
+        color: root.primary ? Theme.on-accent : Theme.text;
+        font-size: Theme.font-base;
+        font-weight: root.primary ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    fs := FocusScope {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        enabled: !root.disabled;
+        key-pressed(event) => {
+            if event.text == "\n" || event.text == " " {
+                FocusState.control-id = root.focus-id;
+                if !root.disabled { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => {
+            if (self.has-focus) { FocusState.report(root.focus-id); }
+        }
+    }
+
+    t := TouchArea {
+        mouse-cursor: root.disabled ? default : pointer;
+        clicked => {
+            if !root.disabled {
+                root.clicked();
+            }
+        }
+    }
+
+    if fs.has-focus && !root.disabled : Rectangle {
+        x: -2px; y: -2px;
+        width: parent.width + 4px; height: parent.height + 4px;
+        border-radius: root.border-radius + 2px;
+        border-width: 1px;
+        border-color: Theme.accent;
+        background: transparent;
+    }
+}
+
+export component ContextProgressRing inherits Rectangle {
+    in property <int> percent: 0; // 0..100
+    in property <bool> active: false;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: "Context usage " + root.percent + "%";
+
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    background: root.active ? Theme.raised : (t.has-hover ? Theme.raised : transparent);
+
+    property <brush> ring-ink: root.percent >= 80
+        ? Theme.warn
+        : (root.percent >= 92 ? Theme.danger : (root.percent > 0 ? Theme.accent : Theme.text-4));
+    property <int> clamped-pct: min(99, max(0, root.percent));
+
+    // Outer muted track circle
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: Theme.line-strong;
+        background: transparent;
+    }
+
+    // Full circle when 100%
+    if root.percent >= 100 : Rectangle {
+        width: 16px;
+        height: 16px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 8px;
+        border-width: 2px;
+        border-color: Theme.danger;
+        background: transparent;
+    }
+
+    // True SVG arc progress indicator for 1%..99%
+    if root.percent > 0 && root.percent < 100 : Path {
+        width: 18px;
+        height: 18px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 18; viewbox-height: 18;
+        stroke: root.ring-ink;
+        stroke-width: 2.2px;
+        fill: transparent;
+        MoveTo { x: 9; y: 2; }
+        ArcTo {
+            radius-x: 7;
+            radius-y: 7;
+            x-rotation: 0;
+            large-arc: root.clamped-pct > 50;
+            sweep: true;
+            x: 9 + 7 * sin(root.clamped-pct * 3.6deg);
+            y: 9 - 7 * cos(root.clamped-pct * 3.6deg);
+        }
+    }
+
+    // Subtle center readout dot
+    Rectangle {
+        width: 3px;
+        height: 3px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 1.5px;
+        background: root.percent > 0 ? root.ring-ink : Theme.text-4;
+    }
+
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Color-coded unified diff line renderer matching Freebuff's green/red edit blocks.
+export component DiffTextView inherits Rectangle {
+    in property <string> raw-diff: "";
+    in property <bool> compact: false;
+
+    border-radius: 6px;
+    background: Theme.code-bg;
+    border-width: 1px;
+    border-color: Theme.line;
+    height: col.preferred-height + 12px;
+
+    col := VerticalLayout {
+        x: 0px;
+        y: 6px;
+        width: parent.width;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 2px;
+
+        Text {
+            width: parent.width - 20px;
+            text: root.raw-diff;
+            color: Theme.text-2;
+            font-family: Theme.mono-font;
+            font-size: Theme.font-sm;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Structured line-by-line colored diff viewer with optional click-to-comment line selection.
+export component ColorDiffList inherits VerticalLayout {
+    in property <[DiffLineRow]> lines;
+    in property <bool> commentable: false;
+    callback line-clicked(int, string);
+
+    spacing: 1px;
+
+    for row[idx] in root.lines : Rectangle {
+        height: row-t.preferred-height + 4px;
+        border-radius: 3px;
+        background: row.kind == 1
+            ? (dl-t.has-hover && root.commentable ? Theme.selection : Theme.diff-add-bg)
+            : (row.kind == 2
+                ? Theme.diff-del-bg
+                : (dl-t.has-hover && root.commentable ? Theme.surface-2 : transparent));
+
+        row-t := Text {
+            x: 42px;
+            y: 2px;
+            width: max(80px, parent.width - 50px);
+            text: row.text;
+            color: row.kind == 1
+                ? Theme.diff-add
+                : (row.kind == 2 ? Theme.diff-del : (row.kind == 3 ? Theme.accent : Theme.text-2));
+            font-family: Theme.mono-font;
+            font-size: Theme.font-sm;
+            wrap: word-wrap;
+        }
+
+        if row.line-num > 0 : Text {
+            x: 4px;
+            y: 2px;
+            width: 34px;
+            text: row.line-num + "";
+            color: Theme.text-4;
+            font-family: Theme.mono-font;
+            font-size: Theme.font-2xs;
+            horizontal-alignment: right;
+        }
+
+        dl-t := TouchArea {
+            enabled: root.commentable;
+            mouse-cursor: root.commentable ? pointer : default;
+            clicked => {
+                if root.commentable {
+                    root.line-clicked(row.line-num > 0 ? row.line-num : idx + 1, row.text);
+                }
+            }
+        }
+    }
+}

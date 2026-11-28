@@ -45,19 +45,20 @@ impl MemoryExtractor {
                     tags: vec!["stack".to_string()],
                     importance: 0.80,
                 });
-            } else if lower.contains("my machine")
+            } else if (lower.contains("my machine")
                 || lower.contains("linux")
                 || lower.contains("windows")
-                || lower.contains("macos")
+                || lower.contains("macos"))
+                && (lower.contains("i run")
+                    || lower.contains("i am on")
+                    || lower.contains("my machine"))
             {
-                if lower.contains("i run") || lower.contains("i am on") || lower.contains("my machine") {
-                    facts.push(ExtractedFact {
-                        category: MemoryCategory::Hardware,
-                        content: trimmed.to_string(),
-                        tags: vec!["environment".to_string()],
-                        importance: 0.72,
-                    });
-                }
+                facts.push(ExtractedFact {
+                    category: MemoryCategory::Hardware,
+                    content: trimmed.to_string(),
+                    tags: vec!["environment".to_string()],
+                    importance: 0.72,
+                });
             }
         }
 

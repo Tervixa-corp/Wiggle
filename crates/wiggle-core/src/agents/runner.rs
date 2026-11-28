@@ -1,6 +1,6 @@
 use crate::plugins::hooks::{HookEvent, HookRunner};
 use crate::providers::{
-    ChatMessage, LlmProvider, LlmRequest, MessageRole, ProviderError, TokenUsage,
+    ChatMessage, LlmProvider, LlmRequest, MessageRole, ProviderError, TokenUsage, ToolDefinition,
 };
 use crate::tools::{execute_tool, ToolContext};
 use serde::{Deserialize, Serialize};
@@ -23,20 +23,36 @@ pub struct AgentRunResult {
     pub total_usage: TokenUsage,
 }
 
+/// Everything one agent run needs; grouped so the entry point keeps a single
+/// argument as the option surface grows.
+pub struct AgentRunRequest<'a> {
+    pub provider: &'a dyn LlmProvider,
+    pub model: &'a str,
+    pub system_prompt: &'a str,
+    pub initial_messages: Vec<ChatMessage>,
+    pub tools: Vec<ToolDefinition>,
+    pub tool_ctx: &'a ToolContext,
+    pub hooks: &'a HookRunner,
+    pub max_steps: usize,
+    pub events: Option<mpsc::Sender<AgentEvent>>,
+}
+
 pub struct AgentRunner;
 
 impl AgentRunner {
-    pub async fn run(
-        provider: &dyn LlmProvider,
-        model: &str,
-        system_prompt: &str,
-        initial_messages: Vec<ChatMessage>,
-        tools: Vec<crate::providers::ToolDefinition>,
-        tool_ctx: &ToolContext,
-        hooks: &HookRunner,
-        max_steps: usize,
-        events: Option<mpsc::Sender<AgentEvent>>,
-    ) -> Result<AgentRunResult, ProviderError> {
+    pub async fn run(request: AgentRunRequest<'_>) -> Result<AgentRunResult, ProviderError> {
+        let AgentRunRequest {
+            provider,
+            model,
+            system_prompt,
+            initial_messages,
+            tools,
+            tool_ctx,
+            hooks,
+            max_steps,
+            events,
+        } = request;
+
         let mut history = initial_messages;
         let mut changed_files = Vec::new();
         let mut total_usage = TokenUsage::default();

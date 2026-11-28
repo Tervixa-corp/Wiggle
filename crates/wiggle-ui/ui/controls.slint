@@ -1,0 +1,117 @@
+// Small chrome controls shared by the shell. They live here so `modern.slint`
+// holds layout rather than repeating button plumbing.
+//
+// Every control is a `FocusScope`: Tab / Shift+Tab walk them in declaration
+// order (Slint's built-in traversal), Enter or Space activates the focused one,
+// and a focus ring shows where focus is. `focus-id` is reported to
+// `FocusState.control-id` when the control gains focus.
+
+import { FocusState, Theme } from "theme.slint";
+
+export component RailButton inherits Rectangle {
+    in property <bool> active: false;
+    in property <bool> has-dot: false;
+    in property <brush> dot-color: Theme.accent;
+    in property <string> accessible-name: "";
+    in property <string> focus-id: "rail:" + root.accessible-name;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.accessible-name;
+
+    width: 36px;
+    height: 36px;
+    border-radius: 9px;
+    background: root.active ? Theme.raised : (t.has-hover ? Theme.surface-2 : transparent);
+
+    @children
+
+    if root.has-dot : Rectangle {
+        x: parent.width - 10px;
+        y: 6px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: root.dot-color;
+    }
+
+    fs := FocusScope {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        key-pressed(event) => {
+            if event.text == "\n" || event.text == " " {
+                FocusState.control-id = root.focus-id;
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => {
+            if (self.has-focus) { FocusState.report(root.focus-id); }
+        }
+    }
+
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    if fs.has-focus : Rectangle {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        border-radius: root.border-radius + 1px;
+        border-width: 1px;
+        border-color: Theme.accent;
+        background: transparent;
+    }
+}
+
+export component TopIconButton inherits Rectangle {
+    in property <bool> active: false;
+    in property <bool> disabled: false;
+    in property <string> accessible-name: "";
+    in property <string> focus-id: "icon:" + root.accessible-name;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.accessible-name;
+
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    opacity: root.disabled ? 0.35 : 1.0;
+    background: root.active
+        ? Theme.raised
+        : (t.has-hover && !root.disabled ? Theme.surface-2 : transparent);
+
+    @children
+
+    fs := FocusScope {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        enabled: !root.disabled;
+        key-pressed(event) => {
+            if event.text == "\n" || event.text == " " {
+                FocusState.control-id = root.focus-id;
+                if !root.disabled { root.clicked(); }
+                return accept;
+            }
+            return reject;
+        }
+        changed has-focus => {
+            if (self.has-focus) { FocusState.report(root.focus-id); }
+        }
+    }
+
+    t := TouchArea {
+        mouse-cursor: root.disabled ? default : pointer;
+        clicked => {
+            if !root.disabled { root.clicked(); }
+        }
+    }
+
+    if fs.has-focus && !root.disabled : Rectangle {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        border-radius: root.border-radius + 1px;
+        border-width: 1px;
+        border-color: Theme.accent;
+        background: transparent;
+    }
+}

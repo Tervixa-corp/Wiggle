@@ -4,7 +4,6 @@ members = [
     "crates/wiggle-memory",
     "crates/wiggle-browser",
     "crates/wiggle-cli",
-    "crates/wiggle-desktop",
 ]
 default-members = [
     "crates/wiggle-core",

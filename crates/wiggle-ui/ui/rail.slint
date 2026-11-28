@@ -1,0 +1,190 @@
+// The 52px primary icon rail on the left edge of the window.
+import { ChangedFileRow, Theme, TranscriptItem } from "theme.slint";
+import {
+    BellGlyph, FileGlyph, FolderPlusGlyph, GearGlyph,
+    GiftGlyph, HelpGlyph, HomeGlyph, PluginsGlyph
+} from "icons.slint";
+import { RailButton } from "controls.slint";
+
+export component PrimaryRail inherits Rectangle {
+    in-out property <bool> settings-open;
+    in property <[TranscriptItem]> items;
+    callback close-all-popovers();
+    callback go-home();
+    in-out property <bool> project-picker-open;
+    in-out property <bool> aux-open;
+    in-out property <int> right-tab;
+    callback switch-right-tab(int);
+    in-out property <bool> notifications-open;
+    in property <bool> is-busy;
+    in property <string> last-error;
+    in property <[ChangedFileRow]> changed-files;
+    in-out property <bool> help-modal-open;
+    in-out property <bool> account-open;
+
+    width: Theme.rail;
+    background: Theme.bg;
+
+    VerticalLayout {
+        padding-top: 8px;
+        padding-bottom: 10px;
+        spacing: 6px;
+        alignment: space-between;
+
+        // Top rail group
+        VerticalLayout {
+            spacing: 4px;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Home";
+                    active: !root.settings-open && root.items.length == 0;
+                    clicked => { root.settings-open = false; root.close-all-popovers(); root.go-home(); }
+                    HomeGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: Theme.text-2; }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Open workspace";
+                    active: root.project-picker-open;
+                    clicked => {
+                        root.settings-open = false;
+                        root.close-all-popovers();
+                        root.project-picker-open = true;
+                    }
+                    FolderPlusGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.project-picker-open ? Theme.accent : Theme.text-2; }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Files";
+                    active: !root.settings-open && root.aux-open && root.right-tab == 1;
+                    clicked => {
+                        root.settings-open = false;
+                        root.aux-open = true;
+                        root.right-tab = 1;
+                        root.switch-right-tab(1);
+                    }
+                    FileGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.aux-open && root.right-tab == 1 ? Theme.accent : Theme.text-2; }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Plugins";
+                    active: !root.settings-open && root.aux-open && root.right-tab == 5;
+                    clicked => {
+                        root.settings-open = false;
+                        root.aux-open = true;
+                        root.right-tab = 5;
+                        root.switch-right-tab(5);
+                    }
+                    PluginsGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.aux-open && root.right-tab == 5 ? Theme.accent : Theme.text-2; }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Rewards";
+                    active: !root.settings-open && root.aux-open && root.right-tab == 4;
+                    clicked => {
+                        root.settings-open = false;
+                        root.aux-open = true;
+                        root.right-tab = 4;
+                        root.switch-right-tab(4);
+                    }
+                    GiftGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.aux-open && root.right-tab == 4 ? Theme.accent : Theme.text-2; }
+                }
+            }
+        }
+
+        // Bottom rail group (Notifications, Help ?, Settings Gear, Account Avatar)
+        VerticalLayout {
+            spacing: 4px;
+
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Notifications";
+                    active: root.notifications-open;
+                    has-dot: root.is-busy || root.last-error != "" || root.changed-files.length > 0;
+                    dot-color: root.last-error != "" ? Theme.danger : Theme.accent;
+                    clicked => {
+                        if root.notifications-open {
+                            root.close-all-popovers();
+                        } else {
+                            root.close-all-popovers();
+                            root.notifications-open = true;
+                        }
+                    }
+                    BellGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.notifications-open ? Theme.text : Theme.text-2; }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Keyboard shortcuts";
+                    active: root.help-modal-open;
+                    clicked => {
+                        if root.help-modal-open {
+                            root.close-all-popovers();
+                        } else {
+                            root.close-all-popovers();
+                            root.help-modal-open = true;
+                        }
+                    }
+                    HelpGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.help-modal-open ? Theme.accent : Theme.text-2; }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Settings";
+                    active: root.settings-open;
+                    clicked => {
+                        root.close-all-popovers();
+                        root.settings-open = !root.settings-open;
+                    }
+                    GearGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.settings-open ? Theme.accent : Theme.text-2; }
+                }
+            }
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Account";
+                    active: root.account-open;
+                    clicked => {
+                        if root.account-open {
+                            root.close-all-popovers();
+                        } else {
+                            root.close-all-popovers();
+                            root.account-open = true;
+                        }
+                    }
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 12px;
+                        background: Theme.selection;
+                        border-width: 1px;
+                        border-color: Theme.accent;
+                        Text {
+                            text: "TW";
+                            color: Theme.accent;
+                            font-size: Theme.font-2xs;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

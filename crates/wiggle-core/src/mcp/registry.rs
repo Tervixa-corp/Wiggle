@@ -2,18 +2,13 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum McpTransportKind {
+    #[default]
     Stdio,
     Sse,
     StreamableHttp,
-}
-
-impl Default for McpTransportKind {
-    fn default() -> Self {
-        Self::Stdio
-    }
 }
 
 /// 100% compatible with Claude Desktop & Claude Code `mcpServers` JSON entries.

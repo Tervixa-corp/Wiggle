@@ -1,0 +1,663 @@
+// The multiline composer card: attachments, model/mode switches, send button and status strip.
+import { FocusState, OptionItem, Theme } from "theme.slint";
+import {
+    ArrowUpGlyph, FolderGlyph, MicGlyph, PlusGlyph,
+    StopGlyph, XGlyph
+} from "icons.slint";
+import { ContextProgressRing, FbButton } from "components.slint";
+
+export component ComposerPanel inherits Rectangle {
+    in-out property <string> notice;
+    in property <bool> notice-is-error;
+    in-out property <string> diff-comment-target;
+    in-out property <string> diff-comment-draft;
+    callback add-diff-comment(string, string);
+    in property <[OptionItem]> diff-comments;
+    callback remove-diff-comment(string);
+    in property <[OptionItem]> attachments;
+    callback remove-attachment(string);
+    in-out property <string> composer;
+    callback send-composer(string);
+    callback close-all-popovers();
+    in property <int> composer-focus-tick;
+    callback composer-edited(string);
+    in-out property <bool> attach-menu-open;
+    in property <string> mode-id;
+    in property <string> approval-mode;
+    callback set-approval-mode(string);
+    callback select-mode(string);
+    in-out property <bool> skills-popover-open;
+    in-out property <bool> model-picker-open;
+    in property <string> model-label;
+    in property <string> effort-label;
+    in-out property <bool> local-env-open;
+    in property <bool> any-popover-open: false;
+    in property <bool> slash-menu-open: false;
+    in property <bool> mention-menu-open: false;
+    callback popup-nav(int);
+    callback popup-accept();
+    callback prompt-history(int);
+    in property <int> context-percent;
+    in-out property <bool> context-popover-open;
+    in property <bool> is-dictating;
+    callback dictate();
+    in property <bool> is-busy;
+    callback cancel-turn();
+    in property <string> status;
+    in property <string> tokens-label;
+
+    height: cmp-outer.preferred-height + 14px;
+    background: Theme.panel;
+
+    cmp-outer := VerticalLayout {
+        x: max(16px, (parent.width - min(720px, parent.width - 40px)) / 2);
+        y: 4px;
+        width: min(720px, parent.width - 40px);
+        spacing: 6px;
+
+        if root.notice != "" : Rectangle {
+            min-height: 26px;
+            border-radius: 7px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: root.notice-is-error ? Theme.danger : Theme.accent;
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 6px; padding-top: 5px; padding-bottom: 5px;
+                spacing: 8px;
+                Text {
+                    text: root.notice;
+                    color: root.notice-is-error ? Theme.danger : Theme.accent;
+                    font-size: Theme.font-sm;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+                TouchArea {
+                    width: 20px;
+                    mouse-cursor: pointer;
+                    clicked => { root.notice = ""; }
+                    XGlyph { x: 4px; y: 4px; box: 11px; arm: 7px; ink: Theme.text-3; }
+                }
+            }
+        }
+
+        // File Attachments + Inline Diff Comment Chips Row
+        if root.diff-comment-target != "" : Rectangle {
+            height: 32px;
+            border-radius: 8px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.accent;
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 6px; spacing: 6px;
+                Text {
+                    text: root.diff-comment-target;
+                    color: Theme.accent;
+                    font-size: Theme.font-sm;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    max-width: 200px;
+                    overflow: elide;
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    if root.diff-comment-draft == "" : Text {
+                        x: 0px; width: parent.width; height: parent.height;
+                        text: "Write inline review note (Enter to attach)...";
+                        color: Theme.text-4; font-size: Theme.font-sm; vertical-alignment: center;
+                    }
+                    dc-in := TextInput {
+                        width: parent.width; height: parent.height;
+                        text <=> root.diff-comment-draft;
+                        changed has-focus => { if (self.has-focus) { FocusState.report("composer-diff-comment"); } }
+                        color: Theme.text; font-size: Theme.font-sm; vertical-alignment: center;
+                        accepted => {
+                            if self.text != "" {
+                                root.add-diff-comment(root.diff-comment-target, self.text);
+                                root.diff-comment-target = "";
+                                root.diff-comment-draft = "";
+                            }
+                        }
+                    }
+                }
+                FbButton {
+                    label: "Attach";
+                    primary: true;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    clicked => {
+                        if root.diff-comment-draft != "" {
+                            root.add-diff-comment(root.diff-comment-target, root.diff-comment-draft);
+                            root.diff-comment-target = "";
+                            root.diff-comment-draft = "";
+                        }
+                    }
+                }
+                TouchArea {
+                    width: 20px; mouse-cursor: pointer;
+                    clicked => { root.diff-comment-target = ""; root.diff-comment-draft = ""; }
+                    XGlyph { x: 4px; y: 10px; box: 11px; arm: 7px; ink: Theme.text-3; }
+                }
+            }
+        }
+
+        if root.diff-comments.length > 0 : Flickable {
+            height: 28px;
+            content-height: 28px;
+            content-width: dc-strip.preferred-width;
+            dc-strip := HorizontalLayout {
+                height: 28px;
+                spacing: 6px;
+                for dc in root.diff-comments : Rectangle {
+                    height: 24px;
+                    y: 2px;
+                    width: min(260px, dcl-row.preferred-width);
+                    border-radius: 6px;
+                    background: Theme.selection;
+                    border-width: 1px; border-color: Theme.accent;
+                    dcl-row := HorizontalLayout {
+                        padding-left: 8px; padding-right: 4px; spacing: 4px;
+                        Text { text: dc.label; color: Theme.accent; font-size: Theme.font-sm; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        TouchArea {
+                            width: 16px; mouse-cursor: pointer;
+                            clicked => { root.remove-diff-comment(dc.value); }
+                            XGlyph { x: 2px; y: 6px; box: 11px; arm: 7px; ink: Theme.text-3; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // File Attachments Row (horizontally scrollable + IMG badge for images)
+        if root.attachments.length > 0 : Flickable {
+            height: 28px;
+            content-height: 28px;
+            content-width: att-strip.preferred-width;
+            att-strip := HorizontalLayout {
+                height: 28px;
+                spacing: 6px;
+                for att in root.attachments : Rectangle {
+                    height: 24px;
+                    y: 2px;
+                    width: att-row.preferred-width;
+                    border-radius: 6px;
+                    background: Theme.surface;
+                    border-width: 1px; border-color: att.description == "image" ? Theme.accent : Theme.line;
+                    att-row := HorizontalLayout {
+                        padding-left: 7px; padding-right: 4px; spacing: 5px;
+                        if att.description == "image" : Rectangle {
+                            width: 24px; height: 16px; y: (parent.height - self.height) / 2;
+                            border-radius: 4px;
+                            background: Theme.selection;
+                            Text { text: "IMG"; color: Theme.accent; font-size: Theme.font-2xs; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        Text { text: "@" + att.label; color: Theme.accent; font-size: Theme.font-sm; vertical-alignment: center; }
+                        TouchArea {
+                            width: 16px; mouse-cursor: pointer;
+                            clicked => { root.remove-attachment(att.value); }
+                            XGlyph { x: 2px; y: 6px; box: 11px; arm: 7px; ink: Theme.text-3; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Main Multiline Composer Card
+        Rectangle {
+            border-radius: 14px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: composer-in.has-focus ? Theme.accent : Theme.line-strong;
+            height: cmp-card.preferred-height;
+
+            cmp-card := VerticalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                padding-top: 8px;
+                padding-bottom: 8px;
+                spacing: 6px;
+
+                // Multiline Input Zone (`Shift+Enter` newline, `Enter` submit)
+                Rectangle {
+                    height: clamp(composer-in.preferred-height + 8px, 40px, 148px);
+
+                    if root.composer == "" : Text {
+                        x: 0px; y: 0px;
+                        width: parent.width;
+                        text: "Ask OpenCode anything...  (@ file, / command, Shift+Enter newline)";
+                        color: Theme.text-4;
+                        font-size: Theme.font-md;
+                        wrap: word-wrap;
+                    }
+
+                    FocusScope {
+                        width: parent.width;
+                        height: parent.height;
+                        // Wrapper that only intercepts Return/Escape; the text
+                        // input inside is the actual focus stop.
+                        focus-on-tab-navigation: false;
+
+                        capture-key-pressed(ev) => {
+                            if (root.slash-menu-open || root.mention-menu-open) {
+                                if ev.text == Key.UpArrow {
+                                    root.popup-nav(-1);
+                                    return accept;
+                                }
+                                if ev.text == Key.DownArrow {
+                                    root.popup-nav(1);
+                                    return accept;
+                                }
+                                if ev.text == Key.Tab || (ev.text == Key.Return && !ev.modifiers.shift) {
+                                    root.popup-accept();
+                                    return accept;
+                                }
+                            }
+                            if ev.text == Key.UpArrow && (root.composer == "" || ev.modifiers.alt) {
+                                root.prompt-history(-1);
+                                return accept;
+                            }
+                            if ev.text == Key.DownArrow && (root.composer == "" || ev.modifiers.alt) {
+                                root.prompt-history(1);
+                                return accept;
+                            }
+                            if ev.text == Key.Return && !ev.modifiers.shift {
+                                if root.composer != "" {
+                                    root.send-composer(root.composer);
+                                }
+                                return accept;
+                            }
+                            if ev.text == Key.Escape {
+                                if root.any-popover-open {
+                                    root.close-all-popovers();
+                                    return accept;
+                                }
+                                if root.is-busy {
+                                    root.cancel-turn();
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            return reject;
+                        }
+
+                        Flickable {
+                            width: parent.width;
+                            height: parent.height;
+                            content-height: max(parent.height, composer-in.preferred-height + 4px);
+
+                            property <int> focus-hook: root.composer-focus-tick;
+                            changed focus-hook => { composer-in.focus(); }
+
+                            composer-in := TextInput {
+                                accessible-label: "Message";
+                                width: parent.width;
+                                height: max(36px, self.preferred-height);
+                                text <=> root.composer;
+                                single-line: false;
+                                wrap: word-wrap;
+                                color: Theme.text;
+                                font-size: Theme.font-md;
+                                edited => { root.composer-edited(self.text); }
+                                changed has-focus => {
+                                    if (self.has-focus) { FocusState.report("composer-input"); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Control Row (ALL controls strictly aligned at 28px height!)
+                HorizontalLayout {
+                    height: 28px;
+                    spacing: 5px;
+
+                    // '+' Attach / Commands trigger (borderless pill)
+                    Rectangle {
+                        accessible-role: button;
+                        accessible-label: "Attach or run a command";
+                        width: 28px; height: 28px; border-radius: 7px;
+                        background: root.attach-menu-open || at-t.has-hover ? Theme.raised : transparent;
+                        PlusGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; arm: 10px; ink: Theme.text-2; }
+                        at-fs := FocusScope {
+                            x: 0; y: 0; width: parent.width; height: parent.height;
+                            key-pressed(event) => {
+                                if event.text == "\n" || event.text == " " {
+                                    FocusState.control-id = "composer-attach";
+                                    if root.attach-menu-open {
+                                        root.close-all-popovers();
+                                    } else {
+                                        root.close-all-popovers();
+                                        root.attach-menu-open = true;
+                                    }
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            changed has-focus => {
+                                if (self.has-focus) { FocusState.report("composer-attach"); }
+                            }
+                        }
+                        at-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if root.attach-menu-open {
+                                    root.close-all-popovers();
+                                } else {
+                                    root.close-all-popovers();
+                                    root.attach-menu-open = true;
+                                }
+                            }
+                        }
+                        if at-fs.has-focus : Rectangle {
+                            x: -1px; y: -1px;
+                            width: parent.width + 2px; height: parent.height + 2px;
+                            border-radius: 8px;
+                            border-width: 1px; border-color: Theme.accent;
+                            background: transparent;
+                        }
+                    }
+
+                    // Mode Segment: Build | Plan | Mission | Skills (28px tall, Freebuff sage green active pill)
+                    Rectangle {
+                        height: 28px;
+                        width: mode-seg.preferred-width;
+                        border-radius: 8px;
+                        background: Theme.panel;
+                        border-width: 1px; border-color: Theme.line;
+
+                        mode-seg := HorizontalLayout {
+                            padding: 2px;
+                            spacing: 2px;
+
+                            // Build
+                            Rectangle {
+                                width: 44px; height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 6px;
+                                background: root.mode-id != "plan" && root.approval-mode != "auto" ? Theme.brand-soft : (mb-t.has-hover ? Theme.surface-2 : transparent);
+                                Text {
+                                    text: "Build";
+                                    color: root.mode-id != "plan" && root.approval-mode != "auto" ? Theme.on-accent : Theme.text-3;
+                                    font-size: Theme.font-sm;
+                                    font-weight: root.mode-id != "plan" && root.approval-mode != "auto" ? 600 : 500;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                mb-t := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.set-approval-mode("suggest"); root.select-mode("build"); }
+                                }
+                            }
+                            // Plan
+                            Rectangle {
+                                width: 40px; height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 6px;
+                                background: root.mode-id == "plan" ? Theme.brand-soft : (mp-t.has-hover ? Theme.surface-2 : transparent);
+                                Text {
+                                    text: "Plan";
+                                    color: root.mode-id == "plan" ? Theme.on-accent : Theme.text-3;
+                                    font-size: Theme.font-sm;
+                                    font-weight: root.mode-id == "plan" ? 600 : 500;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                mp-t := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.select-mode("plan"); }
+                                }
+                            }
+                            // Mission (Build + Auto-approve)
+                            Rectangle {
+                                width: 52px; height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 6px;
+                                background: root.mode-id != "plan" && root.approval-mode == "auto" ? Theme.brand-soft : (mm-t.has-hover ? Theme.surface-2 : transparent);
+                                Text {
+                                    text: "Mission";
+                                    color: root.mode-id != "plan" && root.approval-mode == "auto" ? Theme.on-accent : Theme.text-3;
+                                    font-size: Theme.font-sm;
+                                    font-weight: root.mode-id != "plan" && root.approval-mode == "auto" ? 600 : 500;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                mm-t := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.set-approval-mode("auto"); root.select-mode("build"); }
+                                }
+                            }
+                            // Skills
+                            Rectangle {
+                                width: 44px; height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 6px;
+                                background: root.skills-popover-open ? Theme.raised : (ms-t.has-hover ? Theme.surface-2 : transparent);
+                                Text {
+                                    text: "Skills";
+                                    color: root.skills-popover-open ? Theme.accent : Theme.text-3;
+                                    font-size: Theme.font-sm;
+                                    font-weight: root.skills-popover-open ? 600 : 500;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                                ms-t := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        if root.skills-popover-open {
+                                            root.close-all-popovers();
+                                        } else {
+                                            root.close-all-popovers();
+                                            root.skills-popover-open = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Model Selector Trigger (shrinkable cleanly so narrow panes never clip right-side controls)
+                    Rectangle {
+                        height: 28px;
+                        min-width: 56px;
+                        max-width: 210px;
+                        horizontal-stretch: 1;
+                        border-radius: 7px;
+                        background: root.model-picker-open || mdl-t.has-hover ? Theme.raised : transparent;
+                        border-width: root.model-picker-open ? 1px : 0px;
+                        border-color: Theme.accent;
+
+                        mdl-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if root.model-picker-open {
+                                    root.close-all-popovers();
+                                } else {
+                                    root.close-all-popovers();
+                                    root.model-picker-open = true;
+                                }
+                            }
+                        }
+
+                        mdl-row := HorizontalLayout {
+                            padding-left: 8px; padding-right: 8px; spacing: 5px;
+                            Text {
+                                text: root.model-label;
+                                color: Theme.text-2;
+                                font-size: Theme.font-sm;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            if root.effort-label != "" && root.effort-label != "Default" : Text {
+                                text: root.effort-label;
+                                color: Theme.accent;
+                                font-size: Theme.font-xs;
+                                vertical-alignment: center;
+                            }
+                            Text { text: "v"; color: Theme.text-3; font-size: Theme.font-2xs; vertical-alignment: center; }
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; min-width: 0px; }
+
+                    // Local Env / Branch Dropdown Button
+                    Rectangle {
+                        height: 28px;
+                        width: loc-row.preferred-width;
+                        border-radius: 7px;
+                        background: root.local-env-open || loc-t.has-hover ? Theme.raised : transparent;
+                        border-width: root.local-env-open ? 1px : 0px;
+                        border-color: Theme.accent;
+
+                        loc-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if root.local-env-open {
+                                    root.close-all-popovers();
+                                } else {
+                                    root.close-all-popovers();
+                                    root.local-env-open = true;
+                                }
+                            }
+                        }
+
+                        loc-row := HorizontalLayout {
+                            padding-left: 8px; padding-right: 8px; spacing: 5px;
+                            Rectangle { width: 12px; FolderGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-3; } }
+                            Text { text: "Local"; color: Theme.text-2; font-size: Theme.font-sm; vertical-alignment: center; }
+                            Text { text: "v"; color: Theme.text-3; font-size: Theme.font-2xs; vertical-alignment: center; }
+                        }
+                    }
+
+                    // Context Progress Ring
+                    Rectangle {
+                        width: 28px; height: 28px;
+                        ContextProgressRing {
+                            y: (parent.height - self.height) / 2;
+                            percent: root.context-percent;
+                            active: root.context-popover-open;
+                            clicked => {
+                                if root.context-popover-open {
+                                    root.close-all-popovers();
+                                } else {
+                                    root.close-all-popovers();
+                                    root.context-popover-open = true;
+                                }
+                            }
+                        }
+                    }
+
+                    // Dictation Mic Button
+                    Rectangle {
+                        accessible-role: button;
+                        accessible-label: "Dictate";
+                        width: 28px; height: 28px; border-radius: 7px;
+                        background: root.is-dictating ? Theme.selection : (mic-t.has-hover ? Theme.raised : transparent);
+                        border-width: root.is-dictating ? 1px : 0px; border-color: Theme.accent;
+                        MicGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: root.is-dictating ? Theme.accent : Theme.text-2; }
+                        mic-fs := FocusScope {
+                            x: 0; y: 0; width: parent.width; height: parent.height;
+                            key-pressed(event) => {
+                                if event.text == "\n" || event.text == " " {
+                                    FocusState.control-id = "composer-dictate";
+                                    root.dictate();
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            changed has-focus => {
+                                if (self.has-focus) { FocusState.report("composer-dictate"); }
+                            }
+                        }
+                        mic-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.dictate(); }
+                        }
+                        if mic-fs.has-focus : Rectangle {
+                            x: -1px; y: -1px;
+                            width: parent.width + 2px; height: parent.height + 2px;
+                            border-radius: 8px;
+                            border-width: 1px; border-color: Theme.accent;
+                            background: transparent;
+                        }
+                    }
+
+                    // Send / Queue / Stop Button
+                    Rectangle {
+                        accessible-role: button;
+                        accessible-label: root.is-busy && root.composer == "" ? "Stop response" : "Send message";
+                        width: 28px; height: 28px; border-radius: 7px;
+                        background: root.is-busy && root.composer == ""
+                            ? Theme.danger
+                            : (root.composer != "" ? Theme.brand-soft : (snd-t.has-hover ? Theme.raised : Theme.surface));
+                        border-width: root.composer == "" && !root.is-busy ? 1px : 0px;
+                        border-color: Theme.line;
+
+                        if root.is-busy && root.composer == "" : StopGlyph {
+                            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                            box: 12px; ink: Theme.on-danger;
+                        }
+                        if !(root.is-busy && root.composer == "") : ArrowUpGlyph {
+                            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                            box: 13px; ink: root.composer != "" ? Theme.on-accent : Theme.text-3;
+                        }
+
+                        snd-fs := FocusScope {
+                            x: 0; y: 0; width: parent.width; height: parent.height;
+                            key-pressed(event) => {
+                                if event.text == "\n" || event.text == " " {
+                                    FocusState.control-id = "composer-send";
+                                    if root.is-busy && root.composer == "" {
+                                        root.cancel-turn();
+                                    } else if root.composer != "" {
+                                        root.send-composer(root.composer);
+                                    }
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            changed has-focus => {
+                                if (self.has-focus) { FocusState.report("composer-send"); }
+                            }
+                        }
+                        snd-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if root.is-busy && root.composer == "" {
+                                    root.cancel-turn();
+                                } else if root.composer != "" {
+                                    root.send-composer(root.composer);
+                                }
+                            }
+                        }
+                        if snd-fs.has-focus : Rectangle {
+                            x: -1px; y: -1px;
+                            width: parent.width + 2px; height: parent.height + 2px;
+                            border-radius: 8px;
+                            border-width: 1px; border-color: Theme.accent;
+                            background: transparent;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Micro Status Strip below composer
+        HorizontalLayout {
+            height: 16px;
+            padding-left: 6px; padding-right: 6px;
+            spacing: 10px;
+            Text {
+                text: root.status + (root.tokens-label != "" ? " · " + root.tokens-label : "");
+                color: Theme.text-4;
+                font-size: Theme.font-xs;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Text {
+                text: root.approval-mode == "auto" ? "Mission auto-approve" : "Ask policy · Enter send";
+                color: root.approval-mode == "auto" ? Theme.accent : Theme.text-4;
+                font-size: Theme.font-xs;
+                vertical-alignment: center;
+            }
+        }
+    }
+}

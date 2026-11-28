@@ -1,7 +1,7 @@
-; Tervixa Wiggle - self-contained Windows installer.
+; Tervixa Wiggle - self-contained native Windows installer.
 ;
-; Bundles the Node runtime, the full gateway, the built workbench UI, the
-; provider/plugin/connector catalogs and a native WebView2 desktop window.
+; Bundles the native Rust + Slint desktop application (Tervixa Wiggle.exe)
+; together with the OpenCode ACP engine and license metadata.
 ; Installs per-user under %LOCALAPPDATA%\Programs so no administrator rights
 ; are required and the install never touches a machine-wide location.
 
@@ -45,10 +45,10 @@ VIAddVersionKey "LegalCopyright"  "MIT License. Developed by Tervixa Corporation
 !define MUI_FINISHPAGE_LINK "Developed by Tervixa Corporation"
 !define MUI_FINISHPAGE_LINK_LOCATION "https://tervixa.in"
 !define MUI_WELCOMEPAGE_TITLE "${APP_NAME}"
-!define MUI_WELCOMEPAGE_TEXT "This installs ${APP_NAME} ${APP_VERSION}, a local-first AI software engineering workbench by ${APP_PUBLISHER}.$\r$\n$\r$\nIt includes its own Node runtime, the full agent gateway, the workbench interface and the provider, plugin and connector catalogs. Nothing is installed machine-wide and no administrator rights are needed.$\r$\n$\r$\nYour API keys, plugins and memory stay on this machine."
+!define MUI_WELCOMEPAGE_TEXT "This installs ${APP_NAME} ${APP_VERSION}, a native local-first AI software engineering desktop app by ${APP_PUBLISHER}.$\r$\n$\r$\nIt includes the native Windows desktop interface powered by the bundled OpenCode AI engine (there is nothing to install separately). Nothing is installed machine-wide and no administrator rights are needed.$\r$\n$\r$\nYour API keys, sessions, plugins and memory stay on this machine."
 
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "stage\app\LICENSE"
+!insertmacro MUI_PAGE_LICENSE "stage\LICENSE"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -58,21 +58,13 @@ VIAddVersionKey "LegalCopyright"  "MIT License. Developed by Tervixa Corporation
 
 !insertmacro MUI_LANGUAGE "English"
 
-; Stop the launcher and its bundled gateway so files can be replaced.
+; Stop any running native or legacy instances so files can be replaced.
 !macro KILL_RUNNING
-  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "${APP_EXE}" /F'
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "${APP_EXE}" /T /F'
+  Pop $0
+  nsExec::Exec '"$SYSDIR\taskkill.exe" /IM "wiggle-ui.exe" /T /F'
   Pop $0
   ClearErrors
-  FileOpen $9 "$LOCALAPPDATA\Tervixa Wiggle\server.pid" r
-  ${IfNot} ${Errors}
-    FileRead $9 $8
-    FileClose $9
-    ${TrimNewLines} "$8" $8
-    ${If} $8 != ""
-      nsExec::Exec '"$SYSDIR\taskkill.exe" /PID $8 /T /F'
-      Pop $0
-    ${EndIf}
-  ${EndIf}
 !macroend
 
 Function .onInit
@@ -83,12 +75,13 @@ Section "Tervixa Wiggle" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
 
-  ; Drop the previous workbench bundle first. Copying over an existing dist
-  ; leaves stale hashed assets (index-*.js) and any leftover dist.bak beside
-  ; the new build, which makes a reinstall serve the old UI.
-  RMDir /r "$INSTDIR\app\apps\desktop-ui\dist"
-  RMDir /r "$INSTDIR\app\apps\desktop-ui\dist.bak"
-  Delete "$INSTDIR\app\apps\desktop-ui\dist.bak"
+  ; Remove legacy WebView/Node/debug files if upgrading over an older folder.
+  RMDir /r "$INSTDIR\app"
+  RMDir /r "$INSTDIR\node"
+  Delete "$INSTDIR\WebView2*.dll"
+  Delete "$INSTDIR\Microsoft.Web.WebView2*.dll"
+  Delete "$INSTDIR\wiggle-ui.exe"
+  Delete "$INSTDIR\Tervixa Wiggle.exe.old-launcher"
   ClearErrors
 
   File /r "stage\*.*"
@@ -96,9 +89,12 @@ Section "Tervixa Wiggle" SecMain
   WriteUninstaller "$INSTDIR\Uninstall.exe"
 
   CreateDirectory "$SMPROGRAMS\Tervixa Wiggle"
+  ; Set shortcut "Start in" working directory to user profile (never System32/install dir)
+  SetOutPath "$PROFILE"
   CreateShortcut "$SMPROGRAMS\Tervixa Wiggle\Tervixa Wiggle.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
   CreateShortcut "$SMPROGRAMS\Tervixa Wiggle\Uninstall Tervixa Wiggle.lnk" "$INSTDIR\Uninstall.exe"
   CreateShortcut "$DESKTOP\Tervixa Wiggle.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  SetOutPath "$INSTDIR"
 
   WriteRegStr HKCU "${UNINST_DATA}" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
@@ -111,7 +107,7 @@ Section "Tervixa Wiggle" SecMain
   WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://tervixa.in"
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
-  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" 120000
+  WriteRegDWORD HKCU "${UNINST_KEY}" "EstimatedSize" 262000
 SectionEnd
 
 Section "Uninstall"

@@ -1,0 +1,274 @@
+{
+  "changelog": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "chaos-experiment": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "competitive-matrix": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "content-strategist": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-aeo": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-agile-product-owner": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-backend-engineer": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-backend-review": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-ceo-advisor": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-content-creator": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-cto-advisor": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-demand-gen-specialist": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-engineer-grill": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-engineering-lead": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-financial-analyst": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-frontend-engineer": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-frontend-review": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-fullstack-engineer": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-fullstack-review": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-growth-strategist": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-karpathy-reviewer": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-product-analyst": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-product-manager": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-product-strategist": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-project-manager": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-quality-regulatory": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-senior-engineer": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-ux-researcher": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-webinar": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-webinar-marketer": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-wiki-ingestor": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-wiki-librarian": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "cs-wiki-linter": {
+    "status": "NO_CANDIDATE",
+    "detail": "NO CANDIDATE"
+  },
+  "cs-workspace-admin": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "devops-engineer": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "finance-lead": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "financial-health": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "flag-cleanup": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "google-workspace": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "growth-marketer": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "karpathy-check": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "okr": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "operator-audit": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "persona": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "pipeline": {
+    "status": "INSTALL_ERROR",
+    "detail": "INSTALL ERROR owner/repo@skill>"
+  },
+  "plugin-audit": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "prd": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "product-manager": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "project-health": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "retro": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "rice": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "saas-health": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "seo-auditor": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "slo-design": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "solo-founder": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "sprint-health": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "sprint-plan": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "startup-cto": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "tc": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "tdd": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "tech-debt": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "user-story": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "vercel-composition-patterns": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "wiki-ingest": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "wiki-init": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "wiki-lint": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "wiki-log": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  },
+  "wiki-query": {
+    "status": "NOT_SEARCHED",
+    "detail": "No entry in log"
+  }
+}

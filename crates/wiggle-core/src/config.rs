@@ -32,7 +32,7 @@ pub struct ProviderPreset {
     pub local: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RoleModelBinding {
     pub orchestrator: Option<String>,
     pub coder: Option<String>,
@@ -42,31 +42,13 @@ pub struct RoleModelBinding {
     pub memory_extractor: Option<String>,
 }
 
-impl Default for RoleModelBinding {
-    fn default() -> Self {
-        Self {
-            orchestrator: None,
-            coder: None,
-            explorer: None,
-            browser: None,
-            reviewer: None,
-            memory_extractor: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalMode {
+    #[default]
     Suggest,
     AutoEdit,
     FullAuto,
-}
-
-impl Default for ApprovalMode {
-    fn default() -> Self {
-        Self::Suggest
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

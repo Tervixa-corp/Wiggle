@@ -2,6 +2,11 @@
 
 Keep the workbench flat and monochrome. Never add gradients or decorative glow.
 
-The local gateway is loopback-only. Do not expose credentials to the browser, trust arbitrary provider URLs from requests, or enable filesystem and shell tools without explicit permissions and security tests. Be explicit in the UI and documentation about functionality that is not implemented.
+The desktop workbench is a Rust + Slint app in `crates/wiggle-ui`; it never opens a local HTTP listener
+and drives the OpenCode engine over `stdio` ACP. Do not hand filesystem or shell access to the UI or the
+engine without the workspace path jail, and do not open external targets that are not `http(s)` URLs or
+existing local `.html` files. Be explicit in the UI and documentation about functionality that is not
+implemented.
 
-Run `npm test` and `npm run build` for JavaScript changes. Rust and Tauri changes additionally require a Rust toolchain and platform prerequisites.
+For changes in `crates/wiggle-ui` run `cargo test` and `cargo clippy --all-targets` (plus
+`cargo check` while iterating). For changes in the root workspace run `cargo test --workspace`.

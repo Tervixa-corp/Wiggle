@@ -1,0 +1,367 @@
+// Top 44px title bar: caption buttons, nav, Code|Chat switch and chat tabs.
+import { RightTabItem, TabItem, Theme } from "theme.slint";
+import {
+    ArrowBackGlyph, ArrowForwardGlyph, ExplorerGlyph, FreebuffMarkGlyph,
+    PanelGlyph, PlusGlyph, XGlyph
+} from "icons.slint";
+import { WindowButtons } from "caption.slint";
+import { TopIconButton } from "controls.slint";
+
+export component AppTitleBar inherits Rectangle {
+    callback start-drag();
+    callback toggle-maximize();
+    callback close-all-popovers();
+    callback go-home();
+    in-out property <bool> sidebar-open;
+    in property <bool> can-go-back;
+    callback nav-back();
+    in property <bool> can-go-forward;
+    callback nav-forward();
+    in-out property <int> code-chat-mode;
+    callback toggle-code-chat-mode(int);
+    in property <[TabItem]> open-tabs;
+    callback select-tab(int);
+    callback close-tab(int);
+    callback new-tab();
+    in property <[RightTabItem]> right-tabs;
+    in-out property <bool> aux-open;
+    in-out property <int> right-tab;
+    callback switch-right-tab(int);
+    in-out property <bool> add-panel-tab-open;
+    callback toggle-aux-panel();
+    in property <bool> is-maximized;
+    callback minimize();
+    callback close-app();
+
+    height: Theme.tabbar;
+    background: Theme.bg;
+
+    // Drag handle layer underneath buttons for empty titlebar areas
+    TouchArea {
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                root.start-drag();
+            }
+        }
+        double-clicked => { root.toggle-maximize(); }
+    }
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height;
+        spacing: 0px;
+
+        // Left rail brand cluster (52px wide aligned cleanly above left rail)
+        Rectangle {
+            width: Theme.rail;
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.close-all-popovers(); root.go-home(); }
+            }
+            FreebuffMarkGlyph {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                box: 17px;
+                ink: Theme.accent;
+            }
+        }
+
+        // Navigation + [Code | Chat] switch + Joined Tab Strip
+        Rectangle {
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 6px;
+                spacing: 4px;
+
+                // Sidebar toggle
+                Rectangle {
+                    width: 28px;
+                    TopIconButton {
+                        accessible-name: "Toggle sidebar";
+                        y: (parent.height - self.height) / 2;
+                        active: root.sidebar-open;
+                        clicked => { root.sidebar-open = !root.sidebar-open; }
+                        ExplorerGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; }
+                    }
+                }
+
+                // Back / Forward session history
+                Rectangle {
+                    width: 28px;
+                    TopIconButton {
+                        accessible-name: "Back";
+                        y: (parent.height - self.height) / 2;
+                        disabled: !root.can-go-back;
+                        clicked => { root.nav-back(); }
+                        ArrowBackGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 13px; ink: Theme.text-2; }
+                    }
+                }
+                Rectangle {
+                    width: 28px;
+                    TopIconButton {
+                        accessible-name: "Forward";
+                        y: (parent.height - self.height) / 2;
+                        disabled: !root.can-go-forward;
+                        clicked => { root.nav-forward(); }
+                        ArrowForwardGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 13px; ink: Theme.text-2; }
+                    }
+                }
+
+                // [Code | Chat] mode pill switch (exact Freebuff signature with sage green active pill)
+                Rectangle {
+                    width: 98px;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: 94px;
+                        height: 28px;
+                        border-radius: 7px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+
+                        HorizontalLayout {
+                            padding: 2px;
+                            spacing: 2px;
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: root.code-chat-mode == 0 ? Theme.brand-soft : (cm0-t.has-hover ? Theme.surface-2 : transparent);
+                                Text {
+                                    text: "Code";
+                                    color: root.code-chat-mode == 0 ? Theme.on-accent : Theme.text-3;
+                                    font-size: Theme.font-sm;
+                                    font-weight: root.code-chat-mode == 0 ? 600 : 500;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                cm0-t := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.code-chat-mode = 0; root.toggle-code-chat-mode(0); }
+                                }
+                            }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: root.code-chat-mode == 1 ? Theme.brand-soft : (cm1-t.has-hover ? Theme.surface-2 : transparent);
+                                Text {
+                                    text: "Chat";
+                                    color: root.code-chat-mode == 1 ? Theme.on-accent : Theme.text-3;
+                                    font-size: Theme.font-sm;
+                                    font-weight: root.code-chat-mode == 1 ? 600 : 500;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                cm1-t := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.code-chat-mode = 1; root.toggle-code-chat-mode(1); }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Open Workspace Chat Tabs (`for tab in root.open-tabs`)
+                for tab in root.open-tabs : Rectangle {
+                    max-width: 184px;
+                    min-width: 90px;
+                    horizontal-stretch: 0;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: parent.width;
+                        height: 28px;
+                        border-radius: 7px;
+                        background: tab.active
+                            ? Theme.panel
+                            : (tab-t.has-hover ? Theme.surface-2 : transparent);
+                        border-width: tab.active ? 1px : 0px;
+                        border-color: Theme.line;
+
+                        tab-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.close-all-popovers(); root.select-tab(tab.session-id); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-right: 4px;
+                            spacing: 5px;
+
+                            if tab.running || tab.failed : Rectangle {
+                                width: 8px;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 6px; height: 6px; border-radius: 3px;
+                                    background: tab.failed ? Theme.danger : Theme.accent;
+                                }
+                            }
+
+                            Text {
+                                text: tab.title;
+                                color: tab.active ? Theme.text : Theme.text-3;
+                                font-size: Theme.font-sm;
+                                font-weight: tab.active ? 600 : 400;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+
+                            Rectangle {
+                                width: 18px;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 18px; height: 18px; border-radius: 4px;
+                                    background: x-t.has-hover ? Theme.raised : transparent;
+                                    XGlyph {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        box: 10px; arm: 7px;
+                                        ink: x-t.has-hover ? Theme.text : Theme.text-4;
+                                    }
+                                    x-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.close-tab(tab.session-id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // '+' Open New Tab button
+                Rectangle {
+                    width: 26px;
+                    TopIconButton {
+                        accessible-name: "New tab";
+                        y: (parent.height - self.height) / 2;
+                        width: 26px; height: 26px;
+                        clicked => { root.new-tab(); }
+                        PlusGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 12px; arm: 9px; ink: Theme.text-2; }
+                    }
+                }
+
+                // Center flexible drag spacer
+                Rectangle {
+                    horizontal-stretch: 1;
+                    TouchArea {
+                        pointer-event(ev) => {
+                            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                                root.start-drag();
+                            }
+                        }
+                        double-clicked => { root.toggle-maximize(); }
+                    }
+                }
+
+                // Joined Right-Pane Tabs (`Overview | Terminal | Files | Changes | +`)
+                if root.code-chat-mode == 0 : Rectangle {
+                    width: rtabs-row.preferred-width;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        width: parent.width;
+                        height: 28px;
+                        border-radius: 8px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+
+                        rtabs-row := HorizontalLayout {
+                            padding: 2px;
+                            spacing: 2px;
+
+                            for rt in root.right-tabs : Rectangle {
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                width: rtab-row.preferred-width;
+                                border-radius: 6px;
+                                background: rt.active && root.aux-open
+                                    ? Theme.raised
+                                    : (rt-t.has-hover ? Theme.surface-2 : transparent);
+
+                                rt-t := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.close-all-popovers();
+                                        root.aux-open = true;
+                                        root.right-tab = rt.id;
+                                        root.switch-right-tab(rt.id);
+                                    }
+                                }
+
+                                rtab-row := HorizontalLayout {
+                                    padding-left: 7px; padding-right: 7px; spacing: 4px;
+                                    Text {
+                                        text: rt.label;
+                                        color: rt.active && root.aux-open ? Theme.text : Theme.text-3;
+                                        font-size: Theme.font-sm;
+                                        font-weight: rt.active && root.aux-open ? 600 : 500;
+                                        vertical-alignment: center;
+                                    }
+                                    if rt.badge != "" : Text {
+                                        text: rt.badge;
+                                        color: Theme.accent;
+                                        font-size: Theme.font-xs;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            // '+' open right tab menu
+                            Rectangle {
+                                width: 22px; height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 6px;
+                                background: root.add-panel-tab-open || rt-add.has-hover ? Theme.raised : transparent;
+                                PlusGlyph {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    box: 12px; arm: 8px;
+                                    ink: Theme.text-3;
+                                }
+                                rt-add := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        root.add-panel-tab-open = !root.add-panel-tab-open;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Toggle right panel collapse/expand
+                Rectangle {
+                    width: 28px;
+                    TopIconButton {
+                        accessible-name: "Toggle right panel";
+                        y: (parent.height - self.height) / 2;
+                        active: root.aux-open && root.code-chat-mode == 0;
+                        disabled: root.code-chat-mode != 0;
+                        clicked => {
+                            if root.code-chat-mode == 0 {
+                                root.aux-open = !root.aux-open;
+                                root.toggle-aux-panel();
+                            }
+                        }
+                        PanelGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: root.aux-open && root.code-chat-mode == 0 ? Theme.accent : Theme.text-2; }
+                    }
+                }
+            }
+        }
+
+        // Windows 11 Minimize / Maximize / Close caption group
+        WindowButtons {
+            button-width: 46px;
+            button-height: Theme.tabbar;
+            maximized: root.is-maximized;
+            minimize => { root.minimize(); }
+            toggle-maximize => { root.toggle-maximize(); }
+            close-app => { root.close-app(); }
+        }
+    }
+}

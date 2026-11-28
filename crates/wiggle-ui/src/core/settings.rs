@@ -1,0 +1,353 @@
+//! Read the workstation settings the existing app already writes.
+//!
+//! The file is `%USERPROFILE%\.wiggle\settings.json` (override with
+//! `WIGGLE_CONFIG_DIR`), the same schema `server/settings.mjs` owns. Phase 1
+//! only reads: the renderer still owns the file, so nothing here can corrupt it.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+/// The subset of `~/.wiggle/settings.json` the native shell needs to look right
+/// and to describe itself in the status bar.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// Colour scheme: graphite (default), obsidian, midnight, light, porcelain.
+    pub theme: String,
+    /// `classic` or `modern` — which shell the user picked.
+    pub ui_theme: String,
+    /// Premium palette id, modern shell only (freebuff is the default).
+    pub ui_palette: String,
+    /// Classic tab layout: `vertical`, `horizontal` or `inbox`.
+    pub tab_layout: String,
+    /// Sidebar grouping: `grouped` (recency bands) or `list`.
+    pub sidebar_organize: String,
+    /// `comfortable` or `compact` row pitch.
+    pub density: String,
+    /// `software` or `knowledge`.
+    pub interface_layout: String,
+    /// `default` or `strong`.
+    pub contrast: String,
+    pub ui_zoom: i64,
+    pub ui_font: String,
+    /// `suggest` (ask per policy) or `auto` (auto-approve safe/session requests).
+    pub approval_mode: String,
+    /// Enable automatic early compaction before hitting full model context limit.
+    pub auto_compact: bool,
+    /// Trigger compaction once estimated context utilization reaches this % (default 80%).
+    pub auto_compact_threshold: i64,
+    pub daily_date: String,
+    pub daily_secs: u64,
+    pub show_changed_files: bool,
+    pub recent_workspaces: Vec<String>,
+    pub provider_id: String,
+    pub model: String,
+    pub last_workspace: String,
+    /// Provider ids that have a stored key. Values never leave the file.
+    pub key_status: BTreeMap<String, bool>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            theme: "graphite".into(),
+            ui_theme: "modern".into(),
+            ui_palette: "freebuff".into(),
+            tab_layout: "horizontal".into(),
+            sidebar_organize: "grouped".into(),
+            density: "comfortable".into(),
+            interface_layout: "software".into(),
+            contrast: "default".into(),
+            ui_zoom: 100,
+            ui_font: "inter".into(),
+            approval_mode: "suggest".into(),
+            auto_compact: true,
+            auto_compact_threshold: 80,
+            daily_date: String::new(),
+            daily_secs: 0,
+            show_changed_files: true,
+            recent_workspaces: Vec::new(),
+            provider_id: String::new(),
+            model: String::new(),
+            last_workspace: String::new(),
+            key_status: BTreeMap::new(),
+        }
+    }
+}
+
+impl Settings {
+    /// Read settings, falling back to the documented defaults when the file is
+    /// missing, unreadable or partial. Never creates or rewrites the file.
+    pub fn load() -> Self {
+        let path = settings_path();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            return Self::default();
+        };
+        let Ok(value) = serde_json::from_str::<Value>(&text) else {
+            return Self::default();
+        };
+        let mut settings = Self::default();
+        settings.read_from(&value);
+        settings
+    }
+
+    /// Persist user-editable fields back to `settings.json`, preserving any
+    /// unrelated keys already on disk.
+    pub fn save(&self) -> std::io::Result<()> {
+        let path = settings_path();
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut root = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|s| serde_json::from_str::<serde_json::Map<String, Value>>(&s).ok())
+            .unwrap_or_default();
+        root.insert("theme".into(), Value::String(self.theme.clone()));
+        root.insert("uiTheme".into(), Value::String(self.ui_theme.clone()));
+        root.insert("uiPalette".into(), Value::String(self.ui_palette.clone()));
+        root.insert("density".into(), Value::String(self.density.clone()));
+        root.insert("contrast".into(), Value::String(self.contrast.clone()));
+        root.insert(
+            "approvalMode".into(),
+            Value::String(self.approval_mode.clone()),
+        );
+        root.insert("autoCompact".into(), Value::Bool(self.auto_compact));
+        root.insert(
+            "autoCompactThreshold".into(),
+            Value::Number(self.auto_compact_threshold.clamp(50, 95).into()),
+        );
+        root.insert("dailyDate".into(), Value::String(self.daily_date.clone()));
+        root.insert("dailySecs".into(), Value::Number(self.daily_secs.into()));
+        root.insert(
+            "showChangedFiles".into(),
+            Value::Bool(self.show_changed_files),
+        );
+        root.insert("uiZoom".into(), Value::Number(self.ui_zoom.into()));
+        root.insert("model".into(), Value::String(self.model.clone()));
+        root.insert("providerId".into(), Value::String(self.provider_id.clone()));
+        root.insert(
+            "lastWorkspace".into(),
+            Value::String(self.last_workspace.clone()),
+        );
+        root.insert(
+            "recentWorkspaces".into(),
+            Value::Array(
+                self.recent_workspaces
+                    .iter()
+                    .map(|w| Value::String(w.clone()))
+                    .collect(),
+            ),
+        );
+        let body = serde_json::to_vec_pretty(&Value::Object(root))
+            .map_err(std::io::Error::other)?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, body)?;
+        std::fs::rename(&tmp, &path)
+    }
+
+    fn read_from(&mut self, value: &Value) {
+        self.theme = text(value, "theme").unwrap_or(self.theme.clone());
+        self.ui_theme = text(value, "uiTheme").unwrap_or(self.ui_theme.clone());
+        self.ui_palette = text(value, "uiPalette").unwrap_or(self.ui_palette.clone());
+        self.tab_layout = text(value, "tabLayout").unwrap_or(self.tab_layout.clone());
+        self.sidebar_organize =
+            text(value, "sidebarOrganize").unwrap_or(self.sidebar_organize.clone());
+        self.density = text(value, "density").unwrap_or(self.density.clone());
+        self.interface_layout =
+            text(value, "interfaceLayout").unwrap_or(self.interface_layout.clone());
+        self.contrast = text(value, "contrast").unwrap_or(self.contrast.clone());
+        self.ui_font = text(value, "uiFont").unwrap_or(self.ui_font.clone());
+        self.approval_mode = text(value, "approvalMode").unwrap_or(self.approval_mode.clone());
+        if let Some(ac) = value.get("autoCompact").and_then(Value::as_bool) {
+            self.auto_compact = ac;
+        }
+        if let Some(pct) = value.get("autoCompactThreshold").and_then(Value::as_i64) {
+            self.auto_compact_threshold = pct.clamp(50, 95);
+        }
+        self.daily_date = text(value, "dailyDate").unwrap_or_default();
+        if let Some(ds) = value.get("dailySecs").and_then(Value::as_u64) {
+            self.daily_secs = ds;
+        }
+        if let Some(show) = value.get("showChangedFiles").and_then(Value::as_bool) {
+            self.show_changed_files = show;
+        }
+        if let Some(arr) = value.get("recentWorkspaces").and_then(Value::as_array) {
+            self.recent_workspaces = arr
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .filter(|p| !p.is_empty())
+                .collect();
+        }
+        self.provider_id = text(value, "providerId").unwrap_or_default();
+        self.model = text(value, "model").unwrap_or_default();
+        self.last_workspace = text(value, "lastWorkspace").unwrap_or_default();
+        if let Some(zoom) = value.get("uiZoom").and_then(Value::as_i64) {
+            self.ui_zoom = zoom.clamp(50, 250);
+        }
+        if let Some(status) = value.get("keyStatus").and_then(Value::as_object) {
+            for (key, present) in status {
+                self.key_status
+                    .insert(key.clone(), present.as_bool().unwrap_or(false));
+            }
+        }
+    }
+
+    /// Which of the two shells is active: `classic` or `modern`.
+    pub fn shell(&self) -> &str {
+        if self.ui_theme == "modern" {
+            "modern"
+        } else {
+            "classic"
+        }
+    }
+
+    pub fn is_compact(&self) -> bool {
+        self.density == "compact"
+    }
+
+    /// `0` vertical, `1` horizontal, `2` inbox.
+    #[allow(dead_code)]
+    pub fn layout_mode(&self) -> i32 {
+        match self.tab_layout.as_str() {
+            "horizontal" => 1,
+            "inbox" => 2,
+            _ => 0,
+        }
+    }
+
+    pub fn groups_sessions(&self) -> bool {
+        self.sidebar_organize != "list"
+    }
+
+    /// Provider and model for the status bar, e.g. `anthropic · claude-sonnet-4`.
+    pub fn model_label(&self) -> String {
+        match (self.provider_id.is_empty(), self.model.is_empty()) {
+            (true, true) => "no provider configured".to_string(),
+            (true, false) => self.model.clone(),
+            (false, true) => self.provider_id.clone(),
+            (false, false) => format!("{} · {}", self.provider_id, self.model),
+        }
+    }
+
+    /// Workspace path shown in the sidebar header. Avoids Windows system dirs
+    /// (e.g. `C:\Windows\System32` when launched from shortcuts), falling back
+    /// cleanly to the most recent project or the user's home/Downloads folder.
+    pub fn workspace(&self) -> PathBuf {
+        if !self.last_workspace.is_empty() {
+            let candidate = PathBuf::from(&self.last_workspace);
+            if candidate.is_dir() && !is_system_workspace(&candidate) {
+                return candidate;
+            }
+        }
+        for recent in &self.recent_workspaces {
+            let candidate = PathBuf::from(recent);
+            if candidate.is_dir() && !is_system_workspace(&candidate) {
+                return candidate;
+            }
+        }
+        if let Ok(cwd) = std::env::current_dir() {
+            if cwd.is_dir() && !is_system_workspace(&cwd) {
+                return cwd;
+            }
+        }
+        let home = std::env::var_os("USERPROFILE")
+            .or_else(|| std::env::var_os("HOME"))
+            .map(PathBuf::from);
+        if let Some(h) = home {
+            let dl = h.join("Downloads");
+            if dl.is_dir() {
+                return dl;
+            }
+            if h.is_dir() {
+                return h;
+            }
+        }
+        PathBuf::from(".")
+    }
+
+    /// Short workspace name for the header row.
+    pub fn workspace_name(&self) -> String {
+        let workspace = self.workspace();
+        workspace
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_else(|| workspace.display().to_string())
+    }
+}
+
+fn is_system_workspace(p: &Path) -> bool {
+    let lower = p.to_string_lossy().to_ascii_lowercase().replace('/', "\\");
+    let trimmed = lower.trim_end_matches('\\');
+    trimmed == "c:\\windows"
+        || trimmed.starts_with("c:\\windows\\")
+        || trimmed.contains("\\system32")
+        || trimmed.contains("\\syswow64")
+        || trimmed.starts_with("c:\\program files")
+}
+
+fn text(value: &Value, key: &str) -> Option<String> {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .filter(|text| !text.is_empty())
+}
+
+/// The config directory shared with the existing app.
+pub fn config_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("WIGGLE_CONFIG_DIR") {
+        return PathBuf::from(dir);
+    }
+    let home = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    home.join(".wiggle")
+}
+
+pub fn settings_path() -> PathBuf {
+    config_dir().join("settings.json")
+}
+
+/// True when the file exists, so the shell can tell the user it is reading the
+/// same settings the rest of the app uses.
+#[allow(dead_code)]
+pub fn settings_available() -> bool {
+    Path::new(&settings_path()).is_file()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_compact_defaults_and_clamps() {
+        let mut s = Settings::default();
+        assert!(s.auto_compact);
+        assert_eq!(s.auto_compact_threshold, 80);
+
+        let v = serde_json::json!({
+            "autoCompact": false,
+            "autoCompactThreshold": 42
+        });
+        s.read_from(&v);
+        assert!(!s.auto_compact);
+        assert_eq!(s.auto_compact_threshold, 50);
+
+        let v2 = serde_json::json!({
+            "autoCompact": true,
+            "autoCompactThreshold": 99
+        });
+        s.read_from(&v2);
+        assert!(s.auto_compact);
+        assert_eq!(s.auto_compact_threshold, 95);
+    }
+
+    #[test]
+    fn rejects_windows_system32_as_workspace() {
+        assert!(is_system_workspace(Path::new(r"C:\WINDOWS\system32")));
+        assert!(is_system_workspace(Path::new(r"C:\Windows\SysWOW64")));
+        assert!(!is_system_workspace(Path::new(r"C:\Users\Remya\Downloads\wiggle-ai")));
+    }
+}

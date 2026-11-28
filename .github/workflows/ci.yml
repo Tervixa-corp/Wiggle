@@ -6,22 +6,26 @@ on:
     branches: [main]
 
 jobs:
-  ui-and-gateway:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-
-  rust-workspace:
+  cli-and-core:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test -p wiggle-core -p wiggle-memory -p wiggle-browser -p wiggle-cli
-      - run: cargo check -p wiggle-desktop --no-default-features || true
+        with:
+          components: clippy
+      - run: cargo test --workspace
+      - run: cargo clippy --workspace --all-targets
+
+  desktop-app:
+    # The workbench is Windows-only: native window chrome, ShellExecute, NSIS.
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: crates/wiggle-ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test
+      - run: cargo clippy --all-targets

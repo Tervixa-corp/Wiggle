@@ -1,0 +1,603 @@
+// 264px multi-project sidebar: project groups, sessions, archive and usage footer.
+import {
+    ActivityDay, FocusState, ProjectGroup, SessionItem, Theme
+} from "theme.slint";
+import {
+    ClockGlyph, ComposeGlyph, FlameGlyph, FolderGlyph, FolderPlusGlyph,
+    ForkGlyph, FreebuffMarkGlyph, PauseGlyph, PencilGlyph, PlayGlyph, PlusGlyph,
+    SearchGlyph, TemplatesGlyph, XGlyph
+} from "icons.slint";
+import { TopIconButton } from "controls.slint";
+
+export component SessionSidebar inherits Rectangle {
+    callback pick-project();
+    callback new-session();
+    in property <int> search-focus-tick;
+    in-out property <string> query;
+    callback query-changed(string);
+    callback close-all-popovers();
+    in-out property <bool> project-picker-open;
+    in property <string> daily-hours-label;
+    in-out property <bool> aux-open;
+    in-out property <int> right-tab;
+    callback switch-right-tab(int);
+    in property <[ProjectGroup]> projects;
+    callback toggle-project-expand(string);
+    callback new-chat-in-project(string);
+    in property <[SessionItem]> sessions;
+    callback select-session(int);
+    in-out property <string> rename-buffer;
+    callback begin-rename(int);
+    in property <int> renaming-id;
+    callback commit-rename(int, string);
+    callback toggle-archive-session(int);
+    callback delete-session(int);
+    in property <[SessionItem]> archived-sessions;
+    in-out property <bool> archive-expanded;
+    in property <int> usage-remaining;
+    in property <string> session-timer-label;
+    in property <bool> session-paused;
+    callback toggle-session-pause();
+    in property <int> streak-days;
+    in property <[ActivityDay]> week-days;
+
+    width: Theme.sidebar-w;
+    background: Theme.panel;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 8px;
+
+        // Brand strip + New Chat + Open Project icons
+        HorizontalLayout {
+            height: 28px;
+            spacing: 6px;
+            Rectangle {
+                width: 18px;
+                FreebuffMarkGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.accent; }
+            }
+            Text {
+                text: "Wiggle";
+                color: Theme.text;
+                font-size: Theme.font-md;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            TopIconButton {
+                accessible-name: "Pick workspace";
+                width: 26px; height: 26px;
+                clicked => { root.pick-project(); }
+                FolderPlusGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; }
+            }
+            TopIconButton {
+                accessible-name: "New session";
+                width: 26px; height: 26px;
+                clicked => { root.new-session(); }
+                ComposeGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; }
+            }
+        }
+
+        // Search Filter Input
+        Rectangle {
+            height: 30px;
+            border-radius: 8px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: search-in.has-focus ? Theme.accent : Theme.line;
+
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 6px;
+                spacing: 6px;
+
+                Rectangle {
+                    width: 14px;
+                    SearchGlyph { y: (parent.height - self.height) / 2; box: 13px; ink: Theme.text-3; }
+                }
+                Rectangle {
+                    horizontal-stretch: 1;
+                    property <int> focus-hook: root.search-focus-tick;
+                    changed focus-hook => { search-in.focus(); }
+                    if root.query == "" : Text {
+                        x: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text: "Search chats...";
+                        color: Theme.text-4;
+                        font-size: Theme.font-base;
+                        vertical-alignment: center;
+                    }
+                    search-in := TextInput {
+                        width: parent.width;
+                        height: parent.height;
+                        text <=> root.query;
+                        changed has-focus => { if (self.has-focus) { FocusState.report("sidebar-search"); } }
+                        color: Theme.text;
+                        font-size: Theme.font-base;
+                        vertical-alignment: center;
+                        edited => { root.query-changed(self.text); }
+                    }
+                }
+                if root.query != "" : Rectangle {
+                    width: 18px;
+                    XGlyph {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        box: 11px; arm: 7px; ink: Theme.text-3;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.query = ""; root.query-changed(""); }
+                    }
+                }
+            }
+        }
+
+        // Freebuff Sidebar Quick Actions
+        VerticalLayout {
+            spacing: 2px;
+            // New chat action row
+            Rectangle {
+                height: Theme.compact ? 28px : 30px;
+                border-radius: 7px;
+                background: nc-t.has-hover ? Theme.raised : transparent;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 8px;
+                    Rectangle { width: 15px; ComposeGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.accent; } }
+                    Text { text: "New chat"; color: Theme.text; font-size: Theme.font-base; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: "Ctrl+N"; color: Theme.text-4; font-size: Theme.font-xs; vertical-alignment: center; }
+                }
+                nc-t := TouchArea { mouse-cursor: pointer; clicked => { root.new-session(); } }
+            }
+            // New project action row
+            Rectangle {
+                height: Theme.compact ? 28px : 30px;
+                border-radius: 7px;
+                background: np-t.has-hover ? Theme.raised : transparent;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 8px;
+                    Rectangle { width: 15px; FolderGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-3; } }
+                    Text { text: "Switch project..."; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
+                }
+                np-t := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.close-all-popovers(); root.project-picker-open = true; }
+                }
+            }
+            // Daily hours row (Freebuff signature)
+            Rectangle {
+                height: Theme.compact ? 28px : 30px;
+                border-radius: 7px;
+                background: dh-t.has-hover ? Theme.raised : transparent;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 8px;
+                    Rectangle { width: 15px; ClockGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-3; } }
+                    Text { text: "Daily hours"; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 18px;
+                        width: dh-val.preferred-width + 12px;
+                        border-radius: 5px;
+                        background: Theme.selection;
+                        dh-val := Text {
+                            text: root.daily-hours-label;
+                            color: Theme.accent;
+                            font-size: Theme.font-xs;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                dh-t := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
+                }
+            }
+            // Templates & Skills row
+            Rectangle {
+                height: Theme.compact ? 28px : 30px;
+                border-radius: 7px;
+                background: skm-t.has-hover ? Theme.raised : transparent;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 8px;
+                    Rectangle { width: 15px; TemplatesGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-3; } }
+                    Text { text: "Commands & Skills"; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
+                }
+                skm-t := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.aux-open = true; root.right-tab = 5; root.switch-right-tab(5); }
+                }
+            }
+        }
+
+        Rectangle { height: 1px; background: Theme.line; }
+
+        // Scrollable Multi-Project Sessions Tree
+        Flickable {
+            vertical-stretch: 1;
+            content-height: tree-col.preferred-height;
+
+            tree-col := VerticalLayout {
+                width: parent.width;
+                spacing: 4px;
+
+                // Multi-project grouping
+                for grp in root.projects : VerticalLayout {
+                    spacing: 2px;
+
+                    // Project Group Header Row
+                    Rectangle {
+                        height: 26px;
+                        border-radius: 6px;
+                        background: grp-t.has-hover ? Theme.surface-2 : transparent;
+
+                        grp-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.toggle-project-expand(grp.path); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 6px;
+                            padding-right: 4px;
+                            spacing: 6px;
+
+                            Text {
+                                text: grp.expanded ? "v" : ">";
+                                color: Theme.text-4;
+                                font-size: Theme.font-2xs;
+                                vertical-alignment: center;
+                            }
+                            Rectangle {
+                                width: 14px;
+                                FolderGlyph { y: (parent.height - self.height) / 2; box: 13px; ink: grp.active ? Theme.accent : Theme.text-3; }
+                            }
+                            Text {
+                                text: grp.name;
+                                color: grp.active ? Theme.text : Theme.text-2;
+                                font-size: Theme.font-sm;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                            }
+                            Text {
+                                text: grp.count + "";
+                                color: Theme.text-4;
+                                font-size: Theme.font-2xs;
+                                vertical-alignment: center;
+                            }
+                            // Per-project '+' New Chat button
+                            Rectangle {
+                                width: 20px;
+                                Rectangle {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 20px; height: 20px; border-radius: 5px;
+                                    background: grp-add.has-hover ? Theme.raised : transparent;
+                                    PlusGlyph {
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        box: 11px; arm: 7px;
+                                        ink: grp-add.has-hover ? Theme.accent : Theme.text-3;
+                                    }
+                                    grp-add := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.new-chat-in-project(grp.path); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Child sessions in this project group
+                    if grp.expanded : VerticalLayout {
+                        padding-left: 10px;
+                        spacing: 1px;
+
+                        for sess in root.sessions : Rectangle {
+                            visible: sess.cwd == grp.path || (grp.path == "" && sess.cwd == "");
+                            height: (sess.cwd == grp.path || (grp.path == "" && sess.cwd == ""))
+                                ? (Theme.compact ? 28px : 32px)
+                                : 0px;
+                            clip: true;
+                            border-radius: 7px;
+                            background: sess.active
+                                ? Theme.raised
+                                : (s-t.has-hover ? Theme.surface-2 : transparent);
+                            border-width: sess.active ? 1px : 0px;
+                            border-color: Theme.line;
+
+                            s-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.close-all-popovers(); root.select-session(sess.id); }
+                                double-clicked => {
+                                    root.rename-buffer = sess.name;
+                                    root.begin-rename(sess.id);
+                                }
+                            }
+
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 4px;
+                                spacing: 6px;
+
+                                Rectangle {
+                                    width: 12px;
+                                    if !sess.running && sess.has-branch : ForkGlyph {
+                                        y: (parent.height - self.height) / 2;
+                                        box: 11px;
+                                        ink: sess.active ? Theme.accent : Theme.text-3;
+                                    }
+                                    if sess.running || !sess.has-branch : Rectangle {
+                                        x: 2px;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 6px; height: 6px; border-radius: 3px;
+                                        background: sess.running
+                                            ? Theme.accent
+                                            : (sess.active ? Theme.text-2 : Theme.text-4);
+                                        opacity: sess.running && Theme.motion
+                                            ? (0.45 + 0.55 * abs(sin(animation-tick() / 600ms * 180deg)))
+                                            : 1.0;
+                                    }
+                                }
+
+                                if root.renaming-id == sess.id : Rectangle {
+                                    horizontal-stretch: 1;
+                                    rn-in := TextInput {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        text <=> root.rename-buffer;
+                                        changed has-focus => { if (self.has-focus) { FocusState.report("sidebar-rename"); } }
+                                        color: Theme.text;
+                                        font-size: Theme.font-base;
+                                        vertical-alignment: center;
+                                        accepted => { root.commit-rename(sess.id, self.text); }
+                                    }
+                                }
+
+                                if root.renaming-id != sess.id : Text {
+                                    text: sess.name;
+                                    color: sess.active ? Theme.text : Theme.text-2;
+                                    font-size: Theme.font-base;
+                                    font-weight: sess.active ? 600 : 400;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+
+                                if sess.meta != "" && !s-t.has-hover : Text {
+                                    text: sess.meta;
+                                    color: Theme.text-4;
+                                    font-size: Theme.font-xs;
+                                    vertical-alignment: center;
+                                }
+
+                                Rectangle {
+                                    width: (s-t.has-hover || sess.active || ren-t.has-hover || arc-t.has-hover || del-t.has-hover) && root.renaming-id != sess.id ? 60px : 0px;
+                                    clip: true;
+                                    HorizontalLayout {
+                                        spacing: 2px;
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 18px; height: 18px; border-radius: 4px;
+                                            background: ren-t.has-hover ? Theme.surface-3 : transparent;
+                                            PencilGlyph {
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                box: 10px;
+                                                ink: ren-t.has-hover ? Theme.text : Theme.text-4;
+                                            }
+                                            ren-t := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => {
+                                                    root.rename-buffer = sess.name;
+                                                    root.begin-rename(sess.id);
+                                                }
+                                            }
+                                        }
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 18px; height: 18px; border-radius: 4px;
+                                            background: arc-t.has-hover ? Theme.surface-3 : transparent;
+                                            FolderGlyph {
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                box: 10px;
+                                                ink: arc-t.has-hover ? Theme.warn : Theme.text-4;
+                                            }
+                                            arc-t := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.toggle-archive-session(sess.id); }
+                                            }
+                                        }
+                                        Rectangle {
+                                            y: (parent.height - self.height) / 2;
+                                            width: 18px; height: 18px; border-radius: 4px;
+                                            background: del-t.has-hover ? Theme.surface-3 : transparent;
+                                            XGlyph {
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                box: 10px; arm: 7px;
+                                                ink: del-t.has-hover ? Theme.danger : Theme.text-4;
+                                            }
+                                            del-t := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.delete-session(sess.id); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Archived Sessions Collapsible Drawer (Freebuff .sidebar-archive-view)
+                if root.archived-sessions.length > 0 : VerticalLayout {
+                    spacing: 2px;
+                    Rectangle { height: 4px; }
+                    Rectangle {
+                        height: 24px;
+                        border-radius: 6px;
+                        background: arch-hdr.has-hover ? Theme.surface-2 : transparent;
+                        arch-hdr := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.archive-expanded = !root.archive-expanded; }
+                        }
+                        HorizontalLayout {
+                            padding-left: 6px; padding-right: 6px; spacing: 6px;
+                            Text { text: root.archive-expanded ? "v" : ">"; color: Theme.text-4; font-size: Theme.font-2xs; vertical-alignment: center; }
+                            Text { text: "Archived (" + root.archived-sessions.length + ")"; color: Theme.text-3; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                        }
+                    }
+                    if root.archive-expanded : VerticalLayout {
+                        padding-left: 10px;
+                        spacing: 1px;
+                        for asess in root.archived-sessions : Rectangle {
+                            height: 28px;
+                            border-radius: 6px;
+                            background: as-t.has-hover ? Theme.surface-2 : transparent;
+                            as-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.select-session(asess.id); }
+                            }
+                            HorizontalLayout {
+                                padding-left: 8px; padding-right: 6px; spacing: 6px;
+                                Text { text: asess.name; color: Theme.text-3; font-size: Theme.font-sm; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                Rectangle {
+                                    width: 50px;
+                                    height: 20px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 5px;
+                                    background: rs-t.has-hover ? Theme.raised : transparent;
+                                    Text {
+                                        text: "Restore";
+                                        color: Theme.accent;
+                                        font-size: Theme.font-xs;
+                                        font-weight: 500;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    rs-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.toggle-archive-session(asess.id); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom Freebuff Status + Pause Control + Flame & 7-Day Streak Bar (unboxed hairline footer)
+        Rectangle {
+            height: 1px;
+            background: Theme.line;
+        }
+        Rectangle {
+            height: 68px;
+            border-radius: 8px;
+            background: st-t.has-hover ? Theme.surface-2 : transparent;
+
+            st-t := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
+            }
+
+            VerticalLayout {
+                padding: 7px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    height: 18px;
+                    spacing: 6px;
+                    Text {
+                        text: "Session remaining";
+                        color: Theme.text-2;
+                        font-size: Theme.font-sm;
+                        font-weight: 500;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.usage-remaining >= 0 ? root.usage-remaining + "%" : root.session-timer-label;
+                        color: root.session-paused ? Theme.warn : Theme.accent;
+                        font-size: Theme.font-sm;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: 18px; height: 18px; border-radius: 4px;
+                        background: pz-t.has-hover ? Theme.raised : transparent;
+                        if !root.session-paused : PauseGlyph { x: 3.5px; y: 3.5px; box: 11px; ink: Theme.text-3; }
+                        if root.session-paused : PlayGlyph { x: 3.5px; y: 3.5px; box: 11px; ink: Theme.accent; }
+                        pz-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.toggle-session-pause(); }
+                        }
+                    }
+                }
+
+                // Thin session bar
+                Rectangle {
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: Theme.track;
+                    clip: true;
+                    Rectangle {
+                        x: 0px; y: 0px; height: parent.height;
+                        width: root.usage-remaining >= 0
+                            ? parent.width * (min(100, max(4, root.usage-remaining)) / 100)
+                            : parent.width;
+                        border-radius: 1.5px;
+                        background: root.session-paused ? Theme.warn : Theme.accent;
+                    }
+                }
+
+                // Flame streak + 7-Day M T W T F S S streak indicators
+                HorizontalLayout {
+                    height: 20px;
+                    spacing: 3px;
+                    Rectangle {
+                        width: strk-row.preferred-width + 4px;
+                        strk-row := HorizontalLayout {
+                            spacing: 2px;
+                            Rectangle {
+                                width: 13px;
+                                FlameGlyph { y: (parent.height - self.height) / 2; box: 12px; ink: root.streak-days > 0 ? Theme.warn : Theme.text-4; }
+                            }
+                            Text {
+                                text: root.streak-days + "";
+                                color: root.streak-days > 0 ? Theme.text : Theme.text-4;
+                                font-size: Theme.font-xs;
+                                font-weight: 700;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    for d in root.week-days : Rectangle {
+                        horizontal-stretch: 1;
+                        height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: d.active
+                            ? Theme.selection
+                            : (d.today ? Theme.raised : Theme.panel);
+                        border-width: 1px;
+                        border-color: d.active ? Theme.accent : (d.today ? Theme.line-strong : Theme.line);
+                        Text {
+                            text: d.label;
+                            color: d.active ? Theme.accent : Theme.text-3;
+                            font-size: Theme.font-2xs;
+                            font-weight: d.active || d.today ? 700 : 500;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

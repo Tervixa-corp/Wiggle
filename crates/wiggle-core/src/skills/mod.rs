@@ -101,7 +101,7 @@ impl SkillRegistry {
             })
             .collect();
 
-        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        scored.sort_by_key(|a| std::cmp::Reverse(a.0));
         scored.into_iter().take(max_skills).map(|(_, s)| s).collect()
     }
 }
