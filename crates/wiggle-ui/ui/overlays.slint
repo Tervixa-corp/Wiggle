@@ -1,18 +1,19 @@
 import {
-    FocusState, McpRow, OptionItem, PaletteCard, ProviderRow, SkillRow, Theme
+    ActivityDay, FocusState, McpRow, OptionItem, PaletteCard, ProviderRow,
+    SessionItem, SkillRow, Theme
 } from "theme.slint";
 import {
-    ActivityGlyph, BellGlyph, BranchGlyph, CheckGlyph, ClockGlyph, ExternalGlyph,
-    FileGlyph, FolderGlyph, FolderPlusGlyph, ForkGlyph, FreebuffMarkGlyph,
-    GearGlyph, GlobeGlyph, HelpGlyph, KeyGlyph, ListGlyph, MonitorGlyph,
-    PlugGlyph, PluginsGlyph, PlusGlyph, RefreshGlyph, SearchGlyph, SparkleGlyph,
-    TemplatesGlyph, TerminalGlyph, WarningGlyph, XGlyph
+    ActivityGlyph, ArchiveBoxGlyph, BellGlyph, BranchGlyph, CardGlyph,
+    CheckGlyph, CodeSlashGlyph, FileGlyph, FolderGlyph, WiggleMarkGlyph,
+    GearGlyph, HelpGlyph, KeyGlyph, MonitorGlyph, PlugGlyph, PlusGlyph,
+    SearchGlyph, SparkleGlyph, TemplatesGlyph, TerminalGlyph, UserGlyph,
+    XGlyph
 } from "icons.slint";
 import { ContextProgressRing, FbButton, FbSwitch } from "components.slint";
 import { ScrollView } from "std-widgets.slint";
 
 // ============================================================================
-// Anchored Composer & Chrome Popovers + Full Freebuff Settings Overlay
+// Anchored Composer & Chrome Popovers + Full 13-Category Wiggle Settings View
 // ============================================================================
 
 export component ModelPickerPopover inherits Rectangle {
@@ -33,18 +34,17 @@ export component ModelPickerPopover inherits Rectangle {
     width: 390px;
     height: 440px;
     clip: true;
-    border-radius: 12px;
+    border-radius: Theme.popup-radius;
     background: Theme.float;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
-    TouchArea {} // eat clicks inside popover
+    TouchArea {}
 
     VerticalLayout {
-        padding: 8px;
+        padding: 10px;
         spacing: 6px;
 
-        // Top row: Free <model> [Toggle Switch] (Freebuff screenshot 536 signature!)
         HorizontalLayout {
             height: 30px;
             padding-left: 8px;
@@ -79,16 +79,15 @@ export component ModelPickerPopover inherits Rectangle {
             }
         }
 
-        // Filter search input
         Rectangle {
             height: 32px;
-            border-radius: 8px;
-            background: Theme.surface;
+            border-radius: 10px;
+            background: Theme.surface-2;
             border-width: 1px;
-            border-color: mq.has-focus ? Theme.accent : Theme.line;
+            border-color: mq.has-focus ? Theme.line-strong : Theme.matte-edge;
 
             HorizontalLayout {
-                padding-left: 9px;
+                padding-left: 10px;
                 padding-right: 8px;
                 spacing: 7px;
 
@@ -115,7 +114,7 @@ export component ModelPickerPopover inherits Rectangle {
                     if root.model-query == "" : Text {
                         width: parent.width;
                         height: parent.height;
-                        text: "Filter OpenCode models (beam, nemotron, claude, gemini)…";
+                        text: "Filter models (beam, nemotron, claude, gemini)…";
                         color: Theme.text-3;
                         font-size: Theme.font-base;
                         vertical-alignment: center;
@@ -136,7 +135,6 @@ export component ModelPickerPopover inherits Rectangle {
             }
         }
 
-        // Scrollable models list
         ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
@@ -144,8 +142,8 @@ export component ModelPickerPopover inherits Rectangle {
                 spacing: 2px;
                 for m in root.models : Rectangle {
                     height: 34px;
-                    border-radius: 8px;
-                    background: m.selected ? Theme.raised : (m-t.has-hover ? Theme.surface-2 : transparent);
+                    border-radius: 10px;
+                    background: m.selected ? Theme.selected-row : (m-t.has-hover ? Theme.surface-2 : transparent);
 
                     HorizontalLayout {
                         padding-left: 10px;
@@ -156,7 +154,7 @@ export component ModelPickerPopover inherits Rectangle {
                             text: m.label;
                             color: m.selected ? Theme.text : Theme.text-2;
                             font-size: Theme.font-md;
-                            font-weight: m.selected ? 600 : 450;
+                            font-weight: m.selected ? 600 : Theme.font-w-medium;
                             vertical-alignment: center;
                             overflow: elide;
                             horizontal-stretch: 1;
@@ -167,7 +165,7 @@ export component ModelPickerPopover inherits Rectangle {
                             y: (parent.height - self.height) / 2;
                         }
                         Text {
-                            text: m.description != "" ? m.description : "OpenCode";
+                            text: m.description != "" ? m.description : "Built-in model";
                             color: m.description == "Free" ? Theme.accent : Theme.text-3;
                             font-size: Theme.font-sm;
                             vertical-alignment: center;
@@ -185,10 +183,9 @@ export component ModelPickerPopover inherits Rectangle {
             }
         }
 
-        // Effort quick selector (if OpenCode provides efforts for active model)
         if root.efforts.length > 0 : Rectangle {
             height: 34px;
-            border-radius: 8px;
+            border-radius: 10px;
             background: Theme.surface;
             HorizontalLayout {
                 padding-left: 10px;
@@ -205,13 +202,13 @@ export component ModelPickerPopover inherits Rectangle {
                     height: 24px;
                     width: ef-t.preferred-width + 14px;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 6px;
+                    border-radius: 8px;
                     background: ef.selected ? Theme.brand-soft : (ef-area.has-hover ? Theme.raised : transparent);
                     ef-t := Text {
                         text: ef.label;
                         color: ef.selected ? Theme.on-accent : Theme.text-2;
                         font-size: Theme.font-sm;
-                        font-weight: ef.selected ? 600 : 450;
+                        font-weight: ef.selected ? 600 : Theme.font-w-medium;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
@@ -225,18 +222,17 @@ export component ModelPickerPopover inherits Rectangle {
 
         Rectangle { height: 1px; background: Theme.line; }
 
-        // Harness / Configure providers footer (matches screenshot 536 bottom "Harness | Freebuff >")
         Rectangle {
             height: 36px;
-            border-radius: 8px;
+            border-radius: 10px;
             background: hr-t.has-hover ? Theme.raised : transparent;
             HorizontalLayout {
                 padding-left: 10px;
                 padding-right: 10px;
                 spacing: 8px;
-                FreebuffMarkGlyph { ink: Theme.text; box: 14px; y: (parent.height - self.height) / 2; }
+                WiggleMarkGlyph { ink: Theme.text; box: 14px; y: (parent.height - self.height) / 2; }
                 Text {
-                    text: "OpenCode ACP";
+                    text: "Wiggle Engine ACP";
                     color: Theme.text;
                     font-size: Theme.font-md;
                     font-weight: 600;
@@ -244,7 +240,7 @@ export component ModelPickerPopover inherits Rectangle {
                 }
                 Rectangle { horizontal-stretch: 1; }
                 Text {
-                    text: "Providers & Keys  ›";
+                    text: "Model Providers";
                     color: Theme.text-3;
                     font-size: Theme.font-sm;
                     vertical-alignment: center;
@@ -261,12 +257,125 @@ export component ModelPickerPopover inherits Rectangle {
     }
 }
 
+component MenuActionRow inherits Rectangle {
+    in property <string> label: "";
+    in property <string> badge: "";
+    in property <bool> accent-text: false;
+    callback clicked();
+
+    height: 32px;
+    border-radius: 9px;
+    background: t.has-hover ? Theme.raised : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        Text {
+            text: root.label;
+            color: root.accent-text ? Theme.accent : Theme.text;
+            font-size: Theme.font-base;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.badge != "" : Text {
+            text: root.badge;
+            color: Theme.text-3;
+            font-size: Theme.font-sm;
+            vertical-alignment: center;
+        }
+    }
+
+    t := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// ============================================================================
+// Titlebar Thread Title Dropdown Popover (Replaces Browser Tab Clutter)
+// ============================================================================
+export component ThreadSwitcherPopover inherits Rectangle {
+    in property <[SessionItem]> sessions;
+    in property <string> workspace: "";
+
+    callback close();
+    callback select-session(int);
+    callback new-session();
+
+    width: 320px;
+    height: min(400px, thr-col.preferred-height);
+    clip: true;
+    border-radius: Theme.popup-radius;
+    background: Theme.float;
+    border-width: 1px;
+    border-color: Theme.matte-edge;
+
+    TouchArea {}
+
+    thr-col := VerticalLayout {
+        x: 0px; y: 0px; width: parent.width;
+        padding: 10px;
+        spacing: 6px;
+
+        HorizontalLayout {
+            height: 28px;
+            padding-left: 6px;
+            spacing: 8px;
+            Text { text: "Threads in " + root.workspace; color: Theme.text-3; font-size: Theme.font-sm; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            FbButton { label: "+ New chat"; primary: true; height: 24px; clicked => { root.close(); root.new-session(); } }
+        }
+
+        Rectangle { height: 1px; background: Theme.line; }
+
+        ScrollView {
+            height: min(300px, max(40px, root.sessions.length * 34px));
+            VerticalLayout {
+                alignment: start;
+                spacing: 2px;
+                for sess in root.sessions : Rectangle {
+                    height: 32px;
+                    border-radius: 9px;
+                    background: sess.active ? Theme.selected-row : (ts-t.has-hover ? Theme.raised : transparent);
+                    HorizontalLayout {
+                        padding-left: 10px; padding-right: 10px; spacing: 8px;
+                        Text {
+                            text: sess.name;
+                            color: sess.active ? Theme.text : Theme.text-2;
+                            font-size: Theme.font-base;
+                            font-weight: sess.active ? 500 : 400;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+                        if sess.active : CheckGlyph { ink: Theme.accent; box: 12px; y: (parent.height - self.height) / 2; }
+                    }
+                    ts-t := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.close(); root.select-session(sess.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ============================================================================
+// Full 13-Category Wiggle Settings View (Embedded inside Workspace Frame)
+// ============================================================================
 export component FullSettingsView inherits Rectangle {
-    in-out property <int> section: 0; // 0 General, 1 Appearance, 2 Providers, 3 MCP, 4 Skills, 5 Usage, 6 Shortcuts & Engine
+    // 0 General, 1 Notifications, 2 Account, 3 Appearance, 4 Usage, 5 Billing,
+    // 6 Model Providers, 7 Developer API, 8 Project settings, 9 Skills,
+    // 10 Keyboard shortcuts, 11 Apps & downloads, 12 Archived
+    in-out property <int> section: 0;
     in property <string> workspace: "workspace";
     in property <string> workspace-full: "";
+    in property <string> branch: "";
     in property <string> model-label: "";
-    in property <string> engine-info: "OpenCode ACP";
+    in property <string> active-provider: "";
+    in property <string> engine-info: "Wiggle ACP";
     in property <string> approval-mode: "suggest";
     in property <bool> auto-compact: true;
     in property <int> auto-compact-threshold: 80;
@@ -277,8 +386,14 @@ export component FullSettingsView inherits Rectangle {
     in property <[ProviderRow]> providers;
     in property <[McpRow]> mcp-servers;
     in property <[SkillRow]> skills;
+    in property <[SessionItem]> archived-sessions;
     in property <string> usage-tip: "";
     in property <int> usage-remaining: -1;
+    in property <int> usage-used: 0;
+    in property <int> usage-limit: 200;
+    in property <int> streak-days: 0;
+    in property <int> total-sessions-db: 0;
+    in property <[ActivityDay]> week-days;
     in property <string> settings-feedback: "";
 
     in-out property <string> api-provider-id: "openrouter";
@@ -291,9 +406,14 @@ export component FullSettingsView inherits Rectangle {
     in-out property <string> new-skill-desc: "";
     in-out property <string> new-skill-body: "";
 
+    property <bool> notify-turn-done: true;
+    property <bool> notify-errors: true;
+    property <bool> notify-sound: false;
+
     callback close();
     callback pick-project();
     callback open-explorer(string);
+    callback open-external-terminal();
     callback set-approval-mode(string);
     callback set-auto-compact(bool);
     callback set-auto-compact-threshold(int);
@@ -314,6 +434,8 @@ export component FullSettingsView inherits Rectangle {
     callback insert-skill(string);
     callback restart-engine();
     callback open-usage-tab();
+    callback toggle-archive-session(int);
+    callback delete-session(int);
 
     background: Theme.panel;
 
@@ -322,9 +444,9 @@ export component FullSettingsView inherits Rectangle {
     HorizontalLayout {
         spacing: 0px;
 
-        // Left category nav (236px, exact Freebuff settings-sidebar)
+        // Left 256px category nav (Search + 13 icon categories)
         Rectangle {
-            width: 236px;
+            width: 256px;
             background: Theme.panel;
 
             Rectangle { x: parent.width - 1px; width: 1px; height: parent.height; background: Theme.line; }
@@ -346,7 +468,7 @@ export component FullSettingsView inherits Rectangle {
                     Rectangle {
                         width: 28px; height: 28px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 7px;
+                        border-radius: 10px;
                         background: cl-set.has-hover ? Theme.raised : transparent;
                         XGlyph { ink: Theme.text-2; box: 11px; x: 8.5px; y: 8.5px; }
                         cl-set := TouchArea {
@@ -356,16 +478,15 @@ export component FullSettingsView inherits Rectangle {
                     }
                 }
 
-                // Freebuff Settings Search Input
                 Rectangle {
-                    height: 30px;
-                    border-radius: 7px;
-                    background: Theme.surface;
+                    height: 32px;
+                    border-radius: 10px;
+                    background: Theme.surface-2;
                     border-width: 1px;
-                    border-color: sq-in.has-focus ? Theme.accent : Theme.line;
+                    border-color: sq-in.has-focus ? Theme.line-strong : Theme.matte-edge;
                     HorizontalLayout {
-                        padding-left: 8px; padding-right: 8px; spacing: 6px;
-                        SearchGlyph { ink: Theme.text-3; box: 12px; y: (parent.height - self.height) / 2; }
+                        padding-left: 10px; padding-right: 8px; spacing: 7px;
+                        SearchGlyph { ink: Theme.text-3; box: 13px; y: (parent.height - self.height) / 2; }
                         Rectangle {
                             horizontal-stretch: 1;
                             sq-in := TextInput {
@@ -379,58 +500,77 @@ export component FullSettingsView inherits Rectangle {
                             if root.settings-query == "" : Text {
                                 width: parent.width; height: parent.height;
                                 text: "Search settings";
-                                color: Theme.text-4; font-size: Theme.font-base;
+                                color: Theme.text-3; font-size: Theme.font-base;
                                 vertical-alignment: center;
                             }
                         }
                     }
                 }
 
-                Rectangle { height: 2px; }
+                Rectangle { height: 4px; }
 
-                for nav in [
-                    { id: 0, label: "General" },
-                    { id: 1, label: "Appearance" },
-                    { id: 2, label: "Providers & Keys" },
-                    { id: 3, label: "MCP & Tools" },
-                    { id: 4, label: "Skills" },
-                    { id: 5, label: "Usage & Limits" },
-                    { id: 6, label: "Shortcuts & Engine" },
-                ] : Rectangle {
-                    height: 34px;
-                    border-radius: 8px;
-                    background: root.section == nav.id ? Theme.raised : (nv-t.has-hover ? Theme.surface-2 : transparent);
-                    border-width: root.section == nav.id ? 1px : 0px;
-                    border-color: Theme.line-strong;
-                    HorizontalLayout {
-                        padding-left: 10px; padding-right: 10px; spacing: 8px;
-                        Rectangle {
-                            width: 15px;
-                            if nav.id == 0 : GearGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
-                            if nav.id == 1 : SparkleGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
-                            if nav.id == 2 : KeyGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
-                            if nav.id == 3 : PlugGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
-                            if nav.id == 4 : TemplatesGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
-                            if nav.id == 5 : ActivityGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
-                            if nav.id == 6 : TerminalGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start;
+                        spacing: 2px;
+
+                        for nav in [
+                            { id: 0, label: "General" },
+                            { id: 1, label: "Notifications" },
+                            { id: 2, label: "Account" },
+                            { id: 3, label: "Appearance" },
+                            { id: 4, label: "Usage" },
+                            { id: 5, label: "Billing" },
+                            { id: 6, label: "Model Providers" },
+                            { id: 7, label: "Developer API" },
+                            { id: 8, label: "Project settings" },
+                            { id: 9, label: "Skills" },
+                            { id: 10, label: "Keyboard shortcuts" },
+                            { id: 11, label: "Apps & downloads" },
+                            { id: 12, label: "Archived" },
+                        ] : Rectangle {
+                            height: 32px;
+                            border-radius: 8px;
+                            background: root.section == nav.id ? Theme.raised : (nv-t.has-hover ? Theme.surface-2 : transparent);
+                            border-width: root.section == nav.id ? 1px : 0px;
+                            border-color: Theme.matte-edge;
+
+                            HorizontalLayout {
+                                padding-left: 10px; padding-right: 10px; spacing: 9px;
+                                Rectangle {
+                                    width: 15px;
+                                    if nav.id == 0 : GearGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 1 : BellGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 2 : UserGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 3 : SparkleGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 4 : ActivityGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 5 : CardGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 6 : KeyGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 7 : CodeSlashGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 8 : FolderGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 9 : TemplatesGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 10 : TerminalGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 11 : MonitorGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                    if nav.id == 12 : ArchiveBoxGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: root.section == nav.id ? Theme.text : Theme.text-3; }
+                                }
+                                Text {
+                                    text: nav.label;
+                                    color: root.section == nav.id ? Theme.text : Theme.text-2;
+                                    font-size: Theme.font-base;
+                                    font-weight: root.section == nav.id ? 500 : Theme.font-w-medium;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                            nv-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.section = nav.id; }
+                            }
                         }
-                        Text {
-                            text: nav.label;
-                            color: root.section == nav.id ? Theme.text : Theme.text-2;
-                            font-size: Theme.font-md;
-                            font-weight: root.section == nav.id ? 600 : 450;
-                            vertical-alignment: center;
-                            overflow: elide;
-                            horizontal-stretch: 1;
-                        }
-                    }
-                    nv-t := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.section = nav.id; }
                     }
                 }
-
-                Rectangle { vertical-stretch: 1; }
 
                 Text {
                     text: root.engine-info;
@@ -440,17 +580,20 @@ export component FullSettingsView inherits Rectangle {
             }
         }
 
-        // Right content pane
+        // Right content pane (centered max-width 960px container)
         ScrollView {
             horizontal-stretch: 1;
             VerticalLayout {
                 alignment: start;
-                padding: 24px;
+                padding-left: 44px;
+                padding-right: 44px;
+                padding-top: 32px;
+                padding-bottom: 48px;
                 spacing: 14px;
 
                 if root.settings-feedback != "" : Rectangle {
                     height: fb-t.preferred-height + 16px;
-                    border-radius: 8px;
+                    border-radius: 10px;
                     background: Theme.surface;
                     border-width: 1px;
                     border-color: Theme.accent;
@@ -467,18 +610,16 @@ export component FullSettingsView inherits Rectangle {
                 // ------------ Section 0: General
                 if root.section == 0 : VerticalLayout {
                     alignment: start;
-                    spacing: 12px;
+                    spacing: 16px;
                     Text { text: "General"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
                     Text { text: "Workspace folder, tool approval rules, auto-compaction, and interface density."; color: Theme.text-2; font-size: Theme.font-md; wrap: word-wrap; }
 
-                    // Workspace & Approval Card (Freebuff rounded bordered card)
                     Rectangle {
-                        border-radius: 10px;
+                        border-radius: 12px;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.line;
                         height: gen-ws-col.preferred-height;
-                        clip: true;
 
                         gen-ws-col := VerticalLayout {
                             padding: 16px;
@@ -501,7 +642,7 @@ export component FullSettingsView inherits Rectangle {
                             VerticalLayout {
                                 spacing: 8px;
                                 Text { text: "Tool & Command Approval Policy"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
-                                Text { text: "Control whether OpenCode asks before file edits & terminal runs, or auto-approves within this session."; color: Theme.text-3; font-size: Theme.font-base; wrap: word-wrap; }
+                                Text { text: "Control whether Wiggle asks before file edits & terminal runs, or auto-approves within this session."; color: Theme.text-3; font-size: Theme.font-base; wrap: word-wrap; }
                                 HorizontalLayout {
                                     alignment: start;
                                     spacing: 8px;
@@ -520,14 +661,12 @@ export component FullSettingsView inherits Rectangle {
                         }
                     }
 
-                    // Compaction & Interface Density Card
                     Rectangle {
-                        border-radius: 10px;
+                        border-radius: 12px;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.line;
                         height: gen-cmp-col.preferred-height;
-                        clip: true;
 
                         gen-cmp-col := VerticalLayout {
                             padding: 16px;
@@ -542,7 +681,7 @@ export component FullSettingsView inherits Rectangle {
                                         min-width: 0px;
                                         spacing: 2px;
                                         Text { text: "Early Auto-Compaction"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
-                                        Text { text: "Compact conversation before context fills up (syncs OpenCode compaction.buffer)."; color: Theme.text-3; font-size: Theme.font-base; wrap: word-wrap; }
+                                        Text { text: "Compact conversation before context fills up (syncs compaction buffer)."; color: Theme.text-3; font-size: Theme.font-base; wrap: word-wrap; }
                                     }
                                     FbSwitch {
                                         checked: root.auto-compact;
@@ -599,11 +738,136 @@ export component FullSettingsView inherits Rectangle {
                     }
                 }
 
-                // ------------ Section 1: Appearance
+                // ------------ Section 1: Notifications
                 if root.section == 1 : VerticalLayout {
                     spacing: 16px;
+                    Text { text: "Notifications"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                    Text { text: "Control completion alerts, error warnings, and background task indicators."; color: Theme.text-2; font-size: Theme.font-md; wrap: word-wrap; }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: nt-col.preferred-height;
+                        nt-col := VerticalLayout {
+                            padding: 16px;
+                            spacing: 12px;
+
+                            HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: "Turn completion indicators"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                                    Text { text: "Show unread badges when background agent runs finish."; color: Theme.text-3; font-size: Theme.font-base; }
+                                }
+                                FbSwitch { checked: root.notify-turn-done; toggled => { root.notify-turn-done = !root.notify-turn-done; } }
+                            }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: "Engine & tool error alerts"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                                    Text { text: "Highlight failures in the sidebar and left rail notification bell."; color: Theme.text-3; font-size: Theme.font-base; }
+                                }
+                                FbSwitch { checked: root.notify-errors; toggled => { root.notify-errors = !root.notify-errors; } }
+                            }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: "Subtle completion sound"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                                    Text { text: "Play a system cue when long running missions complete."; color: Theme.text-3; font-size: Theme.font-base; }
+                                }
+                                FbSwitch { checked: root.notify-sound; toggled => { root.notify-sound = !root.notify-sound; } }
+                            }
+                        }
+                    }
+                }
+
+                // ------------ Section 2: Account
+                if root.section == 2 : VerticalLayout {
+                    spacing: 16px;
+                    Text { text: "Account"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+
+                    // Identity card
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: acc1.preferred-height;
+                        acc1 := VerticalLayout {
+                            padding: 16px; spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: "Display name"; color: Theme.text; font-size: Theme.font-md; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: "Tervixa Wiggle Desktop"; color: Theme.text-2; font-size: Theme.font-md; vertical-alignment: center; }
+                            }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: "Active provider"; color: Theme.text; font-size: Theme.font-md; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; }
+                                Text { text: root.active-provider != "" ? root.active-provider : root.model-label; color: Theme.text-2; font-family: Theme.mono-font; font-size: Theme.font-sm; vertical-alignment: center; }
+                            }
+                        }
+                    }
+
+                    Text { text: "Sign-in methods"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: acc2.preferred-height;
+                        acc2 := VerticalLayout {
+                            padding: 16px; spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: "Local Engine ACP CLI"; color: Theme.text; font-size: Theme.font-md; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; }
+                                FbButton { label: "Connected"; clicked => { root.launch-auth-login(); } }
+                            }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: "Local Workspace Keys"; color: Theme.text; font-size: Theme.font-md; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; }
+                                FbButton { label: "Configure Providers"; clicked => { root.section = 6; } }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: acc3.preferred-height;
+                        acc3 := VerticalLayout {
+                            padding: 16px; spacing: 10px;
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 3px;
+                                    Text { text: "Local Engine Session"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                                    Text { text: root.engine-info + " · Running in " + root.workspace; color: Theme.text-3; font-size: Theme.font-base; wrap: word-wrap; }
+                                }
+                                FbButton { label: "Restart Engine"; clicked => { root.restart-engine(); } }
+                            }
+                        }
+                    }
+                }
+
+                // ------------ Section 3: Appearance (Wiggle Matte Dark & Porcelain Light)
+                if root.section == 3 : VerticalLayout {
+                    spacing: 16px;
                     Text { text: "Appearance"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
-                    Text { text: "Switch between Matte Dark, Porcelain Light, or 15 curated Freebuff palettes."; color: Theme.text-2; font-size: Theme.font-md; }
+                    Text { text: "Switch between Wiggle Matte Dark and Wiggle Porcelain Light."; color: Theme.text-2; font-size: Theme.font-md; }
 
                     HorizontalLayout {
                         spacing: 8px;
@@ -622,20 +886,19 @@ export component FullSettingsView inherits Rectangle {
                     Rectangle { height: 1px; background: Theme.line; }
 
                     VerticalLayout {
-                        spacing: 6px;
+                        spacing: 8px;
                         for pal in root.palette-cards : Rectangle {
-                            height: 44px;
-                            border-radius: 9px;
+                            height: 48px;
+                            border-radius: 12px;
                             background: pal.selected ? Theme.raised : (pt-t.has-hover ? Theme.surface-2 : Theme.surface);
                             border-width: 1px;
                             border-color: pal.selected ? Theme.accent : Theme.line;
 
                             HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
-                                spacing: 10px;
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 12px;
 
-                                // Live color swatch trio
                                 Rectangle {
                                     width: 44px;
                                     HorizontalLayout {
@@ -650,9 +913,9 @@ export component FullSettingsView inherits Rectangle {
 
                                 Text {
                                     text: pal.label;
-                                    color: pal.selected ? Theme.accent : Theme.text;
+                                    color: pal.selected ? Theme.text : Theme.text-2;
                                     font-size: Theme.font-md;
-                                    font-weight: pal.selected ? 600 : 450;
+                                    font-weight: pal.selected ? 600 : Theme.font-w-medium;
                                     vertical-alignment: center;
                                 }
                                 Rectangle { horizontal-stretch: 1; }
@@ -676,37 +939,105 @@ export component FullSettingsView inherits Rectangle {
                     }
                 }
 
-                // ------------ Section 2: Providers & Keys
-                if root.section == 2 : VerticalLayout {
+                // ------------ Section 4: Usage
+                if root.section == 4 : VerticalLayout {
+                    spacing: 16px;
+                    Text { text: "Usage"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                    Text { text: root.usage-tip != "" ? root.usage-tip : "Daily free quota & local session telemetry."; color: Theme.text-2; font-size: Theme.font-md; wrap: word-wrap; }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: usg-c.preferred-height;
+                        usg-c := VerticalLayout {
+                            padding: 16px; spacing: 10px;
+                            HorizontalLayout {
+                                Text { text: root.usage-used + " / " + root.usage-limit + " requests"; color: Theme.text; font-size: Theme.font-title; font-weight: 600; }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: root.usage-remaining >= 0 ? root.usage-remaining + "% remaining" : "Active"; color: Theme.accent; font-size: Theme.font-md; font-weight: 600; vertical-alignment: center; }
+                            }
+                            Rectangle {
+                                height: 6px; border-radius: 3px; background: Theme.track;
+                                Rectangle {
+                                    x: 0px; y: 0px;
+                                    width: parent.width * max(0, min(100, root.usage-remaining)) / 100;
+                                    height: parent.height; border-radius: 3px; background: Theme.meter;
+                                }
+                            }
+                            Text { text: root.total-sessions-db + " total sessions recorded locally · " + root.streak-days + " day active streak"; color: Theme.text-3; font-size: Theme.font-base; }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        FbButton {
+                            label: "Open Detailed Usage Inspector";
+                            primary: true;
+                            clicked => { root.close(); root.open-usage-tab(); }
+                        }
+                    }
+                }
+
+                // ------------ Section 5: Billing
+                if root.section == 5 : VerticalLayout {
+                    spacing: 16px;
+                    Text { text: "Billing"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                    Text { text: "Engine ACP & BYOK (Bring Your Own Key) tier overview."; color: Theme.text-2; font-size: Theme.font-md; }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: bill-c.preferred-height;
+                        bill-c := VerticalLayout {
+                            padding: 16px; spacing: 10px;
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { text: "Local Wiggle Engine (ACP)"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                                Rectangle {
+                                    width: 72px; height: 24px; border-radius: 8px; background: Theme.brand-soft;
+                                    Text { text: "Active"; color: Theme.on-accent; font-size: Theme.font-sm; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Text { text: "Built-in free tier models + unlimited custom provider API keys connected directly through provider auth."; color: Theme.text-3; font-size: Theme.font-base; wrap: word-wrap; }
+                            HorizontalLayout {
+                                alignment: start;
+                                FbButton { label: "Manage Provider Keys"; clicked => { root.section = 6; } }
+                            }
+                        }
+                    }
+                }
+
+                // ------------ Section 6: Model Providers (ex-Providers & Keys)
+                if root.section == 6 : VerticalLayout {
                     spacing: 14px;
                     HorizontalLayout {
-                        Text { text: "Providers & Keys"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                        Text { text: "Model Providers"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
                         Rectangle { horizontal-stretch: 1; }
                         FbButton { label: "OAuth Login CLI"; clicked => { root.launch-auth-login(); } }
                         Rectangle { width: 6px; }
                         FbButton { label: "Refresh"; clicked => { root.refresh-providers(); } }
                     }
-                    Text { text: "Connected OpenCode providers (`opencode auth list`). Keys are stored securely by OpenCode and never shown."; color: Theme.text-2; font-size: Theme.font-base; wrap: word-wrap; }
+                    Text { text: "Connected model providers. Keys are stored securely by the local engine and never shown."; color: Theme.text-2; font-size: Theme.font-base; wrap: word-wrap; }
 
-                    // Add API Key Form
                     Rectangle {
-                        border-radius: 10px;
+                        border-radius: 12px;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.line;
-                        height: key-form.preferred-height + 24px;
+                        height: key-form.preferred-height;
                         key-form := VerticalLayout {
-                            x: 0px; y: 12px;
-                            width: parent.width;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            padding: 16px;
                             spacing: 10px;
                             Text { text: "Add or Update API Key"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
                             HorizontalLayout {
                                 spacing: 8px;
                                 Rectangle {
                                     width: 140px; height: 32px;
-                                    border-radius: 7px;
+                                    border-radius: 8px;
                                     background: Theme.code-bg;
                                     border-width: 1px;
                                     border-color: Theme.line;
@@ -722,7 +1053,7 @@ export component FullSettingsView inherits Rectangle {
                                 }
                                 Rectangle {
                                     horizontal-stretch: 1; height: 32px;
-                                    border-radius: 7px;
+                                    border-radius: 8px;
                                     background: Theme.code-bg;
                                     border-width: 1px;
                                     border-color: Theme.line;
@@ -756,18 +1087,17 @@ export component FullSettingsView inherits Rectangle {
                         }
                     }
 
-                    // Configured providers list
                     VerticalLayout {
                         spacing: 4px;
                         for pr in root.providers : Rectangle {
-                            height: 38px;
-                            border-radius: 8px;
+                            height: 40px;
+                            border-radius: 10px;
                             background: Theme.surface;
                             border-width: 1px;
                             border-color: Theme.line;
                             HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
+                                padding-left: 14px;
+                                padding-right: 14px;
                                 spacing: 10px;
                                 KeyGlyph { ink: pr.stored ? Theme.accent : Theme.text-3; box: 14px; y: (parent.height - self.height) / 2; }
                                 Text { text: pr.name; color: Theme.text; font-size: Theme.font-md; font-weight: 600; vertical-alignment: center; }
@@ -778,27 +1108,24 @@ export component FullSettingsView inherits Rectangle {
                     }
                 }
 
-                // ------------ Section 3: MCP & Tools
-                if root.section == 3 : VerticalLayout {
+                // ------------ Section 7: Developer API (MCP Servers & Tools + Runtime Endpoint)
+                if root.section == 7 : VerticalLayout {
                     spacing: 14px;
                     HorizontalLayout {
-                        Text { text: "MCP & Tools"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                        Text { text: "Developer API & MCP"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
                         Rectangle { horizontal-stretch: 1; }
                         FbButton { label: "Refresh MCP"; clicked => { root.refresh-mcp(); } }
                     }
-                    Text { text: "Configured Model Context Protocol servers in ~/.config/opencode/opencode.json(c)."; color: Theme.text-2; font-size: Theme.font-base; wrap: word-wrap; }
+                    Text { text: "Configured Model Context Protocol (MCP) servers in your local engine configuration."; color: Theme.text-2; font-size: Theme.font-base; wrap: word-wrap; }
 
                     Rectangle {
-                        border-radius: 10px;
+                        border-radius: 12px;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.line;
-                        height: mcp-form.preferred-height + 24px;
+                        height: mcp-form.preferred-height;
                         mcp-form := VerticalLayout {
-                            x: 0px; y: 12px;
-                            width: parent.width;
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            padding: 16px;
                             spacing: 10px;
                             HorizontalLayout {
                                 spacing: 8px;
@@ -820,7 +1147,7 @@ export component FullSettingsView inherits Rectangle {
                                 spacing: 8px;
                                 Rectangle {
                                     width: 130px; height: 32px;
-                                    border-radius: 7px;
+                                    border-radius: 8px;
                                     background: Theme.code-bg;
                                     border-width: 1px;
                                     border-color: Theme.line;
@@ -837,7 +1164,7 @@ export component FullSettingsView inherits Rectangle {
                                 }
                                 Rectangle {
                                     horizontal-stretch: 1; height: 32px;
-                                    border-radius: 7px;
+                                    border-radius: 8px;
                                     background: Theme.code-bg;
                                     border-width: 1px;
                                     border-color: Theme.line;
@@ -871,14 +1198,14 @@ export component FullSettingsView inherits Rectangle {
                     VerticalLayout {
                         spacing: 6px;
                         for s in root.mcp-servers : Rectangle {
-                            height: 52px;
-                            border-radius: 8px;
+                            height: 54px;
+                            border-radius: 10px;
                             background: Theme.surface;
                             border-width: 1px;
                             border-color: Theme.line;
                             HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
+                                padding-left: 14px;
+                                padding-right: 14px;
                                 spacing: 10px;
                                 PlugGlyph { ink: s.enabled ? Theme.accent : Theme.text-3; box: 15px; y: (parent.height - self.height) / 2; }
                                 VerticalLayout {
@@ -915,30 +1242,66 @@ export component FullSettingsView inherits Rectangle {
                     }
                 }
 
-                // ------------ Section 4: Skills
-                if root.section == 4 : VerticalLayout {
-                    spacing: 14px;
-                    Text { text: "Agent Skills"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
-                    Text { text: "Create workspace SKILL.md modules or insert any installed skill directly into chat."; color: Theme.text-2; font-size: Theme.font-base; wrap: word-wrap; }
+                // ------------ Section 8: Project settings
+                if root.section == 8 : VerticalLayout {
+                    spacing: 16px;
+                    Text { text: "Project settings"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                    Text { text: "Settings scoped to " + root.workspace + "."; color: Theme.text-2; font-size: Theme.font-md; }
 
                     Rectangle {
-                        border-radius: 10px;
+                        border-radius: 12px;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.line;
-                        height: sk-form.preferred-height + 24px;
+                        height: prj-s.preferred-height;
+                        prj-s := VerticalLayout {
+                            padding: 16px; spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; spacing: 2px;
+                                    Text { text: "Repository root"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                                    Text { text: root.workspace-full; color: Theme.text-3; font-family: Theme.mono-font; font-size: Theme.font-sm; wrap: word-wrap; }
+                                }
+                                FbButton { label: "Switch…"; clicked => { root.close(); root.pick-project(); } }
+                            }
+                            if root.branch != "" : Rectangle { height: 1px; background: Theme.line; }
+                            if root.branch != "" : HorizontalLayout {
+                                spacing: 12px;
+                                Text { text: "Checked out Git branch"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; }
+                                Text { text: root.branch; color: Theme.accent; font-family: Theme.mono-font; font-size: Theme.font-sm; vertical-alignment: center; }
+                            }
+                            Rectangle { height: 1px; background: Theme.line; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                FbButton { label: "Open in Explorer"; clicked => { root.open-explorer(root.workspace-full); } }
+                                FbButton { label: "Open Terminal"; clicked => { root.open-external-terminal(); } }
+                            }
+                        }
+                    }
+                }
+
+                // ------------ Section 9: Skills
+                if root.section == 9 : VerticalLayout {
+                    spacing: 14px;
+                    Text { text: "Skills"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                    Text { text: "Create workspace SKILL.md modules or insert any installed skill directly into chat."; color: Theme.text-2; font-size: Theme.font-base; wrap: word-wrap; }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: sk-form.preferred-height;
                         sk-form := VerticalLayout {
-                            x: 0px; y: 12px;
-                            width: parent.width;
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            spacing: 8px;
+                            padding: 16px;
+                            spacing: 10px;
                             Text { text: "Create Workspace Skill"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
                             HorizontalLayout {
                                 spacing: 8px;
                                 Rectangle {
                                     width: 160px; height: 30px;
-                                    border-radius: 7px;
+                                    border-radius: 8px;
                                     background: Theme.code-bg;
                                     border-width: 1px;
                                     border-color: Theme.line;
@@ -955,7 +1318,7 @@ export component FullSettingsView inherits Rectangle {
                                 }
                                 Rectangle {
                                     horizontal-stretch: 1; height: 30px;
-                                    border-radius: 7px;
+                                    border-radius: 8px;
                                     background: Theme.code-bg;
                                     border-width: 1px;
                                     border-color: Theme.line;
@@ -973,7 +1336,7 @@ export component FullSettingsView inherits Rectangle {
                             }
                             Rectangle {
                                 height: 74px;
-                                border-radius: 7px;
+                                border-radius: 8px;
                                 background: Theme.code-bg;
                                 border-width: 1px;
                                 border-color: Theme.line;
@@ -1002,14 +1365,14 @@ export component FullSettingsView inherits Rectangle {
                     }
 
                     for sk in root.skills : Rectangle {
-                        height: 46px;
-                        border-radius: 8px;
+                        height: 48px;
+                        border-radius: 10px;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.line;
                         HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
+                            padding-left: 14px;
+                            padding-right: 14px;
                             spacing: 10px;
                             VerticalLayout {
                                 horizontal-stretch: 1;
@@ -1036,120 +1399,132 @@ export component FullSettingsView inherits Rectangle {
                     }
                 }
 
-                // ------------ Section 5: Usage & Limits
-                if root.section == 5 : VerticalLayout {
+                // ------------ Section 10: Keyboard shortcuts
+                if root.section == 10 : VerticalLayout {
                     spacing: 14px;
-                    Text { text: "Usage & Limits"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
-                    Text { text: root.usage-tip; color: Theme.text-2; font-size: Theme.font-md; wrap: word-wrap; }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        FbButton {
-                            label: "Open Usage Inspector Panel";
-                            primary: true;
-                            clicked => { root.close(); root.open-usage-tab(); }
-                        }
-                    }
-                }
-
-                // ------------ Section 6: Shortcuts & Engine
-                if root.section == 6 : VerticalLayout {
-                    spacing: 14px;
-                    Text { text: "Shortcuts & Engine"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                    Text { text: "Keyboard shortcuts"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
 
                     Rectangle {
-                        border-radius: 10px;
+                        border-radius: 12px;
                         background: Theme.surface;
                         border-width: 1px;
                         border-color: Theme.line;
-                        height: eng-c.preferred-height + 24px;
+                        height: eng-c.preferred-height;
                         eng-c := VerticalLayout {
-                            x: 0px; y: 12px; width: parent.width;
-                            padding-left: 14px; padding-right: 14px;
+                            padding: 16px;
                             spacing: 8px;
-                            Text { text: "OpenCode ACP Runtime"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                            Text { text: "Wiggle Engine Runtime"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
                             Text { text: root.engine-info + "  ·  Active Model: " + root.model-label; color: Theme.text-2; font-size: Theme.font-base; }
                             HorizontalLayout {
+                                alignment: start;
                                 spacing: 8px;
-                                FbButton { label: "Restart OpenCode Engine"; primary: true; clicked => { root.restart-engine(); } }
+                                FbButton { label: "Restart Engine"; primary: true; clicked => { root.restart-engine(); } }
                             }
                         }
                     }
 
-                    Text { text: "Keyboard Shortcuts"; color: Theme.text; font-size: Theme.font-lg; font-weight: 600; }
-                    for sc in [
-                        { k: "Ctrl + T", d: "New chat tab" },
-                        { k: "Ctrl + W", d: "Close active tab" },
-                        { k: "Ctrl + N", d: "New chat session" },
-                        { k: "Ctrl + O", d: "Open project workspace" },
-                        { k: "Ctrl + U", d: "Attach workspace or external file" },
-                        { k: "Ctrl + F", d: "Search sidebar sessions" },
-                        { k: "Ctrl + K", d: "Focus message composer" },
-                        { k: "Ctrl + B", d: "Toggle left sidebar" },
-                        { k: "Ctrl + J", d: "Toggle Terminal panel" },
-                        { k: "Ctrl + \\", d: "Toggle right inspector panel" },
-                        { k: "Ctrl + ,", d: "Open / close Settings" },
-                        { k: "Enter / Shift+Enter", d: "Send prompt / insert newline" },
-                        { k: "Escape", d: "Close popover or stop running turn" },
-                    ] : HorizontalLayout {
-                        height: 28px;
-                        Text { text: sc.d; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
-                        Rectangle {
-                            height: 22px;
-                            width: k-lbl.preferred-width + 14px;
-                            border-radius: 5px;
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: sc-tbl.preferred-height;
+                        sc-tbl := VerticalLayout {
+                            padding: 16px; spacing: 8px;
+                            for sc in [
+                                { k: "Ctrl + T", d: "New chat session" },
+                                { k: "Ctrl + W", d: "Close active tab" },
+                                { k: "Ctrl + N", d: "New chat session" },
+                                { k: "Ctrl + O", d: "Open project workspace" },
+                                { k: "Ctrl + U", d: "Attach workspace or external file" },
+                                { k: "Ctrl + F", d: "Search sidebar threads" },
+                                { k: "Ctrl + K", d: "Focus message composer" },
+                                { k: "Ctrl + B", d: "Toggle left sidebar" },
+                                { k: "Ctrl + J", d: "Toggle Terminal panel" },
+                                { k: "Ctrl + \\", d: "Toggle right explorer panel" },
+                                { k: "Ctrl + ,", d: "Open / close Settings" },
+                                { k: "Enter / Shift+Enter", d: "Send prompt / insert newline" },
+                                { k: "Escape", d: "Close popover or stop running turn" },
+                            ] : HorizontalLayout {
+                                height: 26px;
+                                Text { text: sc.d; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
+                                Rectangle {
+                                    height: 22px;
+                                    width: k-lbl.preferred-width + 14px;
+                                    border-radius: 6px;
+                                    background: Theme.raised;
+                                    border-width: 1px;
+                                    border-color: Theme.line-strong;
+                                    k-lbl := Text {
+                                        text: sc.k;
+                                        color: Theme.text;
+                                        font-family: Theme.mono-font;
+                                        font-size: Theme.font-xs;
+                                        font-weight: 500;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ------------ Section 11: Apps & downloads
+                if root.section == 11 : VerticalLayout {
+                    spacing: 16px;
+                    Text { text: "Apps & downloads"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                    Text { text: "Native Windows workstation client & local engine integration."; color: Theme.text-2; font-size: Theme.font-md; }
+
+                    Rectangle {
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        height: app-d.preferred-height;
+                        app-d := VerticalLayout {
+                            padding: 16px; spacing: 10px;
+                            Text { text: "Tervixa Wiggle Desktop v1.0.0"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                            Text { text: "Native Slint + Rust hardware workbench powered by " + root.engine-info + "."; color: Theme.text-3; font-size: Theme.font-base; wrap: word-wrap; }
+                        }
+                    }
+                }
+
+                // ------------ Section 12: Archived
+                if root.section == 12 : VerticalLayout {
+                    spacing: 16px;
+                    Text { text: "Archived"; color: Theme.text; font-size: Theme.font-display; font-weight: 600; }
+                    Text { text: "Restore archived sessions back into the active project tree or remove them permanently."; color: Theme.text-2; font-size: Theme.font-md; wrap: word-wrap; }
+
+                    if root.archived-sessions.length == 0 : Rectangle {
+                        height: 60px;
+                        border-radius: 12px;
+                        background: Theme.surface;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        Text { text: "No archived threads yet."; color: Theme.text-3; font-size: Theme.font-base; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+
+                    VerticalLayout {
+                        spacing: 6px;
+                        for asess in root.archived-sessions : Rectangle {
+                            height: 44px;
+                            border-radius: 10px;
                             background: Theme.surface;
                             border-width: 1px;
-                            border-color: Theme.line-strong;
-                            k-lbl := Text {
-                                text: sc.k;
-                                color: Theme.text;
-                                font-size: Theme.font-sm;
-                                font-weight: 500;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
+                            border-color: Theme.line;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 10px;
+                                Text { text: asess.name; color: Theme.text; font-size: Theme.font-base; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                Text { text: asess.project; color: Theme.text-3; font-size: Theme.font-sm; vertical-alignment: center; }
+                                FbButton { label: "Restore"; height: 24px; clicked => { root.toggle-archive-session(asess.id); } }
+                                FbButton { label: "Delete"; subtle: true; height: 24px; clicked => { root.delete-session(asess.id); } }
                             }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-component MenuActionRow inherits Rectangle {
-    in property <string> label: "";
-    in property <string> badge: "";
-    in property <bool> accent-text: false;
-    callback clicked();
-
-    height: 32px;
-    border-radius: 7px;
-    background: t.has-hover ? Theme.raised : transparent;
-
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 8px;
-
-        Text {
-            text: root.label;
-            color: root.accent-text ? Theme.accent : Theme.text;
-            font-size: Theme.font-base;
-            vertical-alignment: center;
-            overflow: elide;
-            horizontal-stretch: 1;
-        }
-        if root.badge != "" : Text {
-            text: root.badge;
-            color: Theme.text-3;
-            font-size: Theme.font-sm;
-            vertical-alignment: center;
-        }
-    }
-
-    t := TouchArea {
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
     }
 }
 
@@ -1164,16 +1539,16 @@ export component AttachMenuPopover inherits Rectangle {
     width: 248px;
     height: col.preferred-height;
     clip: true;
-    border-radius: 12px;
+    border-radius: Theme.popup-radius;
     background: Theme.float;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
     col := VerticalLayout {
         x: 0px; y: 0px; width: parent.width;
-        padding: 7px;
+        padding: 8px;
         spacing: 2px;
 
         MenuActionRow {
@@ -1222,18 +1597,18 @@ export component LocalEnvPopover inherits Rectangle {
     callback open-environment-settings();
 
     width: 316px;
-    height: min(490px, col.preferred-height);
+    height: min(520px, col.preferred-height);
     clip: true;
-    border-radius: 12px;
+    border-radius: Theme.popup-radius;
     background: Theme.float;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
     col := VerticalLayout {
         x: 0px; y: 0px; width: parent.width;
-        padding: 10px;
+        padding: 12px;
         spacing: 8px;
 
         VerticalLayout {
@@ -1273,7 +1648,7 @@ export component LocalEnvPopover inherits Rectangle {
                 for br in root.git-branches : Rectangle {
                     height: 28px;
                     border-radius: 7px;
-                    background: br.selected ? Theme.raised : (br-t.has-hover ? Theme.surface-2 : transparent);
+                    background: br.selected ? Theme.selected-row : (br-t.has-hover ? Theme.surface-2 : transparent);
                     HorizontalLayout {
                         padding-left: 8px; padding-right: 8px; spacing: 8px;
                         Rectangle {
@@ -1343,10 +1718,10 @@ export component ContextUsagePopover inherits Rectangle {
     width: 300px;
     height: col.preferred-height;
     clip: true;
-    border-radius: 12px;
+    border-radius: Theme.popup-radius;
     background: Theme.float;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
@@ -1383,7 +1758,6 @@ export component ContextUsagePopover inherits Rectangle {
             }
         }
 
-        // Clean bar track
         Rectangle {
             height: 6px;
             border-radius: 3px;
@@ -1454,16 +1828,16 @@ export component WorkspaceManagePopover inherits Rectangle {
     width: 248px;
     height: col.preferred-height;
     clip: true;
-    border-radius: 12px;
+    border-radius: Theme.popup-radius;
     background: Theme.float;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
     col := VerticalLayout {
         x: 0px; y: 0px; width: parent.width;
-        padding: 7px;
+        padding: 8px;
         spacing: 2px;
 
         Rectangle {
@@ -1521,15 +1895,15 @@ export component SkillsQuickPopover inherits Rectangle {
 
     width: 332px;
     height: 360px;
-    border-radius: 12px;
+    border-radius: Theme.popup-radius;
     background: Theme.float;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
     VerticalLayout {
-        padding: 10px;
+        padding: 12px;
         spacing: 8px;
 
         HorizontalLayout {
@@ -1548,7 +1922,7 @@ export component SkillsQuickPopover inherits Rectangle {
                 if root.skills.length > 0 : Text { text: "SKILLS"; color: Theme.text-3; font-size: Theme.font-2xs; font-weight: 700; letter-spacing: 0.7px; }
                 for sk in root.skills : Rectangle {
                     height: 40px;
-                    border-radius: 8px;
+                    border-radius: 10px;
                     background: sk-t.has-hover ? Theme.raised : Theme.surface;
                     border-width: 1px;
                     border-color: Theme.line;
@@ -1575,7 +1949,7 @@ export component SkillsQuickPopover inherits Rectangle {
                 if root.slash-commands.length > 0 : Text { text: "SLASH COMMANDS"; color: Theme.text-3; font-size: Theme.font-2xs; font-weight: 700; letter-spacing: 0.7px; }
                 for cmd in root.slash-commands : Rectangle {
                     height: 30px;
-                    border-radius: 7px;
+                    border-radius: 8px;
                     background: cm-t.has-hover ? Theme.raised : transparent;
                     HorizontalLayout {
                         padding-left: 10px; padding-right: 10px; spacing: 8px;
@@ -1600,16 +1974,16 @@ export component AddPanelTabPopover inherits Rectangle {
     width: 214px;
     height: col.preferred-height;
     clip: true;
-    border-radius: 10px;
+    border-radius: Theme.popup-radius;
     background: Theme.float;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
     col := VerticalLayout {
         x: 0px; y: 0px; width: parent.width;
-        padding: 6px;
+        padding: 8px;
         spacing: 2px;
 
         MenuActionRow { label: "Overview"; clicked => { root.close(); root.open-tab(0); } }
@@ -1638,10 +2012,10 @@ export component AccountPopover inherits Rectangle {
     width: 280px;
     height: col.preferred-height;
     clip: true;
-    border-radius: 12px;
+    border-radius: Theme.popup-radius;
     background: Theme.float;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
@@ -1657,23 +2031,23 @@ export component AccountPopover inherits Rectangle {
                 width: 32px;
                 Rectangle {
                     y: (parent.height - self.height) / 2;
-                    width: 30px; height: 30px; border-radius: 15px;
-                    background: Theme.selection;
-                    border-width: 1px; border-color: Theme.accent;
-                    Text { text: "TW"; color: Theme.accent; font-size: Theme.font-sm; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                    width: 30px; height: 30px; border-radius: 10px;
+                    background: Theme.raised;
+                    border-width: 1px; border-color: Theme.matte-edge;
+                    Text { text: "W"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 1px;
-                Text { text: root.active-provider != "" ? root.active-provider : "OpenCode Runtime"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; overflow: elide; }
+                Text { text: root.active-provider != "" ? root.active-provider : "Built-in Runtime"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; overflow: elide; }
                 Text { text: root.model-label; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
             }
         }
 
         if root.usage-tip != "" : Rectangle {
             height: 30px;
-            border-radius: 7px;
+            border-radius: 8px;
             background: Theme.surface;
             border-width: 1px; border-color: Theme.line;
             HorizontalLayout {
@@ -1685,7 +2059,7 @@ export component AccountPopover inherits Rectangle {
 
         Rectangle { height: 1px; background: Theme.line; }
         MenuActionRow { label: "Manage providers & API keys..."; clicked => { root.close(); root.open-providers(); } }
-        MenuActionRow { label: "Connect via opencode auth login"; clicked => { root.close(); root.launch-auth-login(); } }
+        MenuActionRow { label: "Connect via Provider Auth CLI"; clicked => { root.close(); root.launch-auth-login(); } }
         MenuActionRow { label: "View usage & weekly quota"; clicked => { root.close(); root.open-usage(); } }
         MenuActionRow { label: "Preferences & settings"; badge: "Ctrl+,"; clicked => { root.close(); root.open-settings(); } }
     }
@@ -1707,10 +2081,10 @@ export component NotificationsPopover inherits Rectangle {
     width: 320px;
     height: min(460px, col.preferred-height);
     clip: true;
-    border-radius: 12px;
+    border-radius: Theme.popup-radius;
     background: Theme.float;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
@@ -1736,7 +2110,7 @@ export component NotificationsPopover inherits Rectangle {
 
         Rectangle {
             height: 44px;
-            border-radius: 8px;
+            border-radius: 10px;
             background: Theme.surface;
             border-width: 1px; border-color: Theme.line;
             HorizontalLayout {
@@ -1760,7 +2134,7 @@ export component NotificationsPopover inherits Rectangle {
 
         if root.last-error != "" : Rectangle {
             height: err-t.preferred-height + 14px;
-            border-radius: 8px;
+            border-radius: 10px;
             background: Theme.surface;
             border-width: 1px; border-color: Theme.danger;
             err-t := Text {
@@ -1781,7 +2155,7 @@ export component NotificationsPopover inherits Rectangle {
 
         if root.queued-count > 0 : Rectangle {
             height: 28px;
-            border-radius: 7px;
+            border-radius: 8px;
             background: Theme.surface;
             HorizontalLayout {
                 padding-left: 10px; padding-right: 10px;
@@ -1802,12 +2176,12 @@ export component HelpShortcutsModal inherits Rectangle {
     callback close();
     callback open-shortcuts-settings();
 
-    width: 500px;
-    height: 460px;
-    border-radius: 14px;
+    width: 520px;
+    height: 600px;
+    border-radius: Theme.popup-radius;
     background: Theme.panel;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
@@ -1821,7 +2195,7 @@ export component HelpShortcutsModal inherits Rectangle {
             FbButton { label: "Close"; height: 26px; subtle: true; clicked => { root.close(); } }
         }
 
-        Text { text: "Freebuff-styled native workspace backed by " + root.engine-info + "."; color: Theme.text-2; font-size: Theme.font-base; }
+        Text { text: "Native workbench backed by " + root.engine-info + "."; color: Theme.text-2; font-size: Theme.font-base; }
 
         Rectangle { height: 1px; background: Theme.line; }
 
@@ -1832,7 +2206,7 @@ export component HelpShortcutsModal inherits Rectangle {
                 width: parent.width;
                 spacing: 4px;
                 for sc in [
-                    { k: "Ctrl + T", d: "Open new workspace chat tab" },
+                    { k: "Ctrl + T", d: "Start new chat session" },
                     { k: "Ctrl + W", d: "Close current chat tab" },
                     { k: "Ctrl + N", d: "Start fresh chat in current workspace" },
                     { k: "Ctrl + O", d: "Open or switch workspace folder" },
@@ -1841,7 +2215,7 @@ export component HelpShortcutsModal inherits Rectangle {
                     { k: "Ctrl + K", d: "Focus the message composer" },
                     { k: "Ctrl + B", d: "Show or hide left sessions sidebar" },
                     { k: "Ctrl + J", d: "Toggle Terminal panel" },
-                    { k: "Ctrl + \\", d: "Show or hide right inspector panel" },
+                    { k: "Ctrl + \\", d: "Show or hide right explorer panel" },
                     { k: "Ctrl + ,", d: "Open full Settings view" },
                     { k: "Enter / Shift+Enter", d: "Submit turn (queues if busy) / newline" },
                     { k: "Escape", d: "Close popover/modal or stop running turn" },
@@ -1856,7 +2230,7 @@ export component HelpShortcutsModal inherits Rectangle {
                         border-radius: 5px;
                         background: Theme.surface;
                         border-width: 1px; border-color: Theme.line-strong;
-                        h-k := Text { text: sc.k; color: Theme.text; font-size: Theme.font-sm; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                        h-k := Text { text: sc.k; color: Theme.text; font-family: Theme.mono-font; font-size: Theme.font-xs; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
             }
@@ -1879,10 +2253,10 @@ export component ProjectPickerModal inherits Rectangle {
 
     width: 540px;
     height: 440px;
-    border-radius: 14px;
+    border-radius: Theme.popup-radius;
     background: Theme.panel;
     border-width: 1px;
-    border-color: Theme.line-strong;
+    border-color: Theme.matte-edge;
 
     TouchArea {}
 
@@ -1912,8 +2286,8 @@ export component ProjectPickerModal inherits Rectangle {
                 }
                 for prj in root.recent-projects : Rectangle {
                     height: 44px;
-                    border-radius: 9px;
-                    background: prj.selected ? Theme.raised : (pr-t.has-hover ? Theme.surface-2 : Theme.surface);
+                    border-radius: 10px;
+                    background: prj.selected ? Theme.selected-row : (pr-t.has-hover ? Theme.surface-2 : Theme.surface);
                     border-width: 1px;
                     border-color: prj.selected ? Theme.accent : Theme.line;
                     HorizontalLayout {
@@ -1940,4 +2314,3 @@ export component ProjectPickerModal inherits Rectangle {
         }
     }
 }
-

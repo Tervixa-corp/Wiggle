@@ -1,7 +1,5 @@
-# Standalone on purpose. slint-build 1.19 needs unicode-width ^0.2.2 while
-# wiggle-cli's ratatui 0.29 pins =0.2.0, and Cargo refuses two compatible
-# versions of the same crate in one graph. Keeping this crate out of the root
-# workspace leaves the existing CLI dependencies untouched.
+# Standalone on purpose: keeps WebView2 / desktop UI dependencies isolated
+# from wiggle-cli's pinned ratatui tree cleanly.
 [workspace]
 
 [package]
@@ -11,7 +9,8 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
-slint = "1.19"
+tao = "0.37"
+wry = { version = "0.57", features = ["devtools"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
@@ -21,6 +20,12 @@ rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.58", features = [
     "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_HiDpi",
     "Win32_Graphics_Gdi",
@@ -29,9 +34,6 @@ windows = { version = "0.58", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell",
 ] }
-
-[build-dependencies]
-slint-build = "1.19"
 
 [profile.release]
 opt-level = "s"

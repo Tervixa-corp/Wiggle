@@ -1,13 +1,50 @@
-// Scrollable transcript, empty-state hero, minimap and scroll-to-bottom pill.
+// Scrollable transcript, empty-state hero, inline rich prose (bold + DM Mono pills), and scroll-to-bottom pill.
 import {
-    FocusState, FollowupChip, Theme, TodoRow, TranscriptItem
+    FocusState, InlineSpanItem, Theme, TranscriptItem
 } from "theme.slint";
 import {
-    ArrowDownGlyph, CheckGlyph, CopyGlyph, ExternalGlyph, FileGlyph,
-    ForkGlyph, FreebuffMarkGlyph, GlobeGlyph, ListGlyph, PencilGlyph, RefreshGlyph,
-    SearchGlyph, SparkleGlyph, TerminalGlyph, ThumbsDownGlyph, ThumbsUpGlyph
+    ArrowDownGlyph, CheckGlyph, ChevronDownGlyph, ChevronRightGlyph, CopyGlyph,
+    ExternalGlyph, FileGlyph, ForkGlyph, WiggleMarkGlyph, GlobeGlyph, ListGlyph,
+    PencilGlyph, RefreshGlyph, SearchGlyph, SparkleGlyph, TerminalGlyph,
+    ThumbsDownGlyph, ThumbsUpGlyph
 } from "icons.slint";
 import { ColorDiffList, DiffTextView, FbButton } from "components.slint";
+
+component RichInlineFlow inherits FlexboxLayout {
+    in property <[InlineSpanItem]> spans;
+    callback open-external(string);
+
+    alignment: start;
+    cross-axis-alignment: center;
+    spacing-horizontal: 0px;
+    spacing-vertical: 4px;
+
+    for sp in root.spans : Rectangle {
+        width: sp.kind == 2
+            ? min(620px, lbl.preferred-width + 10px)
+            : min(620px, lbl.preferred-width);
+        height: sp.kind == 2 ? lbl.preferred-height + 2px : lbl.preferred-height;
+        border-radius: sp.kind == 2 ? 4px : 0px;
+        background: sp.kind == 2 ? Theme.raised : transparent;
+        border-width: sp.kind == 2 ? 1px : 0px;
+        border-color: Theme.line;
+        clip: sp.kind == 2;
+
+        lbl := Text {
+            text: sp.text;
+            color: sp.kind == 3 ? Theme.accent : Theme.text;
+            font-family: sp.kind == 2 ? Theme.mono-font : Theme.ui-font;
+            font-size: sp.kind == 2 ? Theme.font-sm : Theme.font-lg;
+            font-weight: sp.kind == 1 ? 600 : 400;
+            horizontal-alignment: sp.kind == 2 ? center : left;
+            vertical-alignment: center;
+        }
+        if sp.kind == 3 : TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.open-external(sp.url); }
+        }
+    }
+}
 
 export component TranscriptView inherits Rectangle {
     in property <[TranscriptItem]> items;
@@ -33,8 +70,6 @@ export component TranscriptView inherits Rectangle {
     callback open-external(string);
     in-out property <string> diff-comment-target;
     in-out property <string> diff-comment-draft;
-    in property <[TodoRow]> todos;
-    in property <[FollowupChip]> followups;
     property <bool> pin-to-bottom: true;
 
     vertical-stretch: 1;
@@ -62,7 +97,7 @@ export component TranscriptView inherits Rectangle {
                         width: 34px; height: 34px; border-radius: 10px;
                         background: Theme.selection;
                         border-width: 1px; border-color: Theme.accent;
-                        FreebuffMarkGlyph {
+                        WiggleMarkGlyph {
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             box: 18px; ink: Theme.accent;
@@ -105,11 +140,11 @@ export component TranscriptView inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         Rectangle {
-                            horizontal-stretch: 1; height: 64px; border-radius: 10px;
+                            horizontal-stretch: 1; height: 64px; border-radius: 12px;
                             background: h1-t.has-hover ? Theme.raised : Theme.surface;
-                            border-width: 1px; border-color: h1-t.has-hover ? Theme.line-strong : Theme.line;
+                            border-width: 1px; border-color: h1-t.has-hover ? Theme.line-strong : Theme.matte-edge;
                             VerticalLayout {
-                                padding: 11px; spacing: 3px;
+                                padding: 12px; spacing: 3px;
                                 Text { text: "Explore this repository"; color: Theme.text; font-size: Theme.font-base; font-weight: 600; }
                                 Text { text: "Map entry points, modules & architecture"; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
                             }
@@ -119,11 +154,11 @@ export component TranscriptView inherits Rectangle {
                             }
                         }
                         Rectangle {
-                            horizontal-stretch: 1; height: 64px; border-radius: 10px;
+                            horizontal-stretch: 1; height: 64px; border-radius: 12px;
                             background: h2-t.has-hover ? Theme.raised : Theme.surface;
-                            border-width: 1px; border-color: h2-t.has-hover ? Theme.line-strong : Theme.line;
+                            border-width: 1px; border-color: h2-t.has-hover ? Theme.line-strong : Theme.matte-edge;
                             VerticalLayout {
-                                padding: 11px; spacing: 3px;
+                                padding: 12px; spacing: 3px;
                                 Text { text: "Review git changes"; color: Theme.text; font-size: Theme.font-base; font-weight: 600; }
                                 Text { text: "Inspect modified files for bugs or regressions"; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
                             }
@@ -136,11 +171,11 @@ export component TranscriptView inherits Rectangle {
                     HorizontalLayout {
                         spacing: 8px;
                         Rectangle {
-                            horizontal-stretch: 1; height: 64px; border-radius: 10px;
+                            horizontal-stretch: 1; height: 64px; border-radius: 12px;
                             background: h3-t.has-hover ? Theme.raised : Theme.surface;
-                            border-width: 1px; border-color: h3-t.has-hover ? Theme.line-strong : Theme.line;
+                            border-width: 1px; border-color: h3-t.has-hover ? Theme.line-strong : Theme.matte-edge;
                             VerticalLayout {
-                                padding: 11px; spacing: 3px;
+                                padding: 12px; spacing: 3px;
                                 Text { text: "Run build & tests"; color: Theme.text; font-size: Theme.font-base; font-weight: 600; }
                                 Text { text: "Detect test suite, execute & diagnose failures"; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
                             }
@@ -150,17 +185,17 @@ export component TranscriptView inherits Rectangle {
                             }
                         }
                         Rectangle {
-                            horizontal-stretch: 1; height: 64px; border-radius: 10px;
+                            horizontal-stretch: 1; height: 64px; border-radius: 12px;
                             background: h4-t.has-hover ? Theme.raised : Theme.surface;
-                            border-width: 1px; border-color: h4-t.has-hover ? Theme.line-strong : Theme.line;
+                            border-width: 1px; border-color: h4-t.has-hover ? Theme.line-strong : Theme.matte-edge;
                             VerticalLayout {
-                                padding: 11px; spacing: 3px;
+                                padding: 12px; spacing: 3px;
                                 Text { text: "Configure providers & MCP"; color: Theme.text; font-size: Theme.font-base; font-weight: 600; }
-                                Text { text: "Connect API keys, OpenCode auth & tools"; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
+                                Text { text: "Connect API keys, provider auth & tools"; color: Theme.text-3; font-size: Theme.font-sm; overflow: elide; }
                             }
                             h4-t := TouchArea {
                                 mouse-cursor: pointer;
-                                clicked => { root.settings-section = 2; root.settings-open = true; }
+                                clicked => { root.settings-section = 6; root.settings-open = true; }
                             }
                         }
                     }
@@ -174,8 +209,6 @@ export component TranscriptView inherits Rectangle {
         width: parent.width;
         height: parent.height;
 
-        // The transcript itself is a focus stop: Tab reaches it, the arrow /
-        // page / home / end keys scroll it, and a ring shows it has focus.
         tx-fs := FocusScope {
             x: 0; y: 0; width: parent.width; height: parent.height;
             key-pressed(event) => {
@@ -219,22 +252,22 @@ export component TranscriptView inherits Rectangle {
         tx := Flickable {
             width: parent.width;
             height: parent.height;
-            content-height: tx-col.preferred-height + 36px;
+            content-height: tx-col.preferred-height + 40px;
             flicked => {
                 root.pin-to-bottom = self.content-y <= -(self.content-height - self.height - 48px);
             }
 
             tx-col := VerticalLayout {
-                x: max(18px, (tx.width - min(720px, tx.width - 40px)) / 2);
+                x: max(20px, (tx.width - min(720px, tx.width - 48px)) / 2);
                 y: 16px;
-                width: min(720px, tx.width - 40px);
+                width: min(720px, tx.width - 48px);
                 spacing: 10px;
 
                 for item in root.items : VerticalLayout {
                     visible: !item.hidden-by-turn;
                     spacing: 0px;
 
-                // kind == 0: User Message (Right-aligned Freebuff pill bubble + hover Edit/Copy)
+                // kind == 0: User Message Bubble (`--bubble: #191b1a`, hover-only edit/copy)
                 if item.kind == 0 : VerticalLayout {
                     spacing: 3px;
                     Rectangle {
@@ -242,9 +275,9 @@ export component TranscriptView inherits Rectangle {
                         width: min(parent.width - 48px, max(56px, u-txt.preferred-width + 28px));
                         height: u-col.preferred-height;
                         border-radius: 12px;
-                        background: Theme.raised;
+                        background: Theme.surface-2;
                         border-width: 1px;
-                        border-color: Theme.line-strong;
+                        border-color: Theme.matte-edge;
 
                         u-col := VerticalLayout {
                             padding-left: 14px; padding-right: 14px;
@@ -257,15 +290,18 @@ export component TranscriptView inherits Rectangle {
                                 wrap: word-wrap;
                             }
                         }
+
+                        u-bub-t := TouchArea {}
                     }
                     if !root.is-busy : HorizontalLayout {
                         height: 18px;
                         spacing: 4px;
+                        opacity: (u-bub-t.has-hover || u-ed.has-hover || u-cp.has-hover) ? 1.0 : 0.25;
                         Rectangle { horizontal-stretch: 1; }
                         Rectangle {
                             width: 20px; height: 18px; border-radius: 4px;
-                            background: u-ed.has-hover ? Theme.surface-2 : transparent;
-                            PencilGlyph { x: 4.5px; y: 3.5px; box: 11px; ink: u-ed.has-hover ? Theme.text : Theme.text-4; }
+                            background: u-ed.has-hover ? Theme.raised : transparent;
+                            PencilGlyph { x: 4.5px; y: 3.5px; box: 11px; ink: u-ed.has-hover ? Theme.text : Theme.text-3; }
                             u-ed := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.edit-user-message(item.body); }
@@ -273,8 +309,8 @@ export component TranscriptView inherits Rectangle {
                         }
                         Rectangle {
                             width: 20px; height: 18px; border-radius: 4px;
-                            background: u-cp.has-hover ? Theme.surface-2 : transparent;
-                            CopyGlyph { x: 4.5px; y: 3.5px; box: 11px; ink: u-cp.has-hover ? Theme.text : Theme.text-4; }
+                            background: u-cp.has-hover ? Theme.raised : transparent;
+                            CopyGlyph { x: 4.5px; y: 3.5px; box: 11px; ink: u-cp.has-hover ? Theme.text : Theme.text-3; }
                             u-cp := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.copy-text(item.body); }
@@ -283,7 +319,7 @@ export component TranscriptView inherits Rectangle {
                     }
                 }
 
-                // kind == 1: Turn Group Header (Freebuff: "Worked for Xm Ys ⌄" on left, "Ready ✓" + "+A -D" pill on right, no bisecting rule)
+                // kind == 1: Turn Group Header ("Worked for Xm Ys ⌄" + "Ready ✓" + "files" pill)
                 if item.kind == 1 : Rectangle {
                     height: 28px;
                     border-radius: 7px;
@@ -306,11 +342,16 @@ export component TranscriptView inherits Rectangle {
                             }
                         }
                         Text {
-                            text: item.title + (item.expanded ? " v" : " >");
+                            text: item.title;
                             color: item.running ? Theme.text : Theme.text-3;
                             font-size: Theme.font-base;
                             font-weight: 500;
                             vertical-alignment: center;
+                        }
+                        Rectangle {
+                            width: 12px;
+                            if item.expanded : ChevronDownGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-3; }
+                            if !item.expanded : ChevronRightGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-3; }
                         }
                         Rectangle { horizontal-stretch: 1; }
                         if !item.running && !item.failed : HorizontalLayout {
@@ -321,7 +362,7 @@ export component TranscriptView inherits Rectangle {
                                 y: (parent.height - self.height) / 2;
                                 border-radius: 4px;
                                 background: Theme.brand-soft;
-                                CheckGlyph { x: 2px; y: 2px; box: 11px; ink: Theme.on-accent; }
+                                CheckGlyph { x: 2.5px; y: 3.5px; box: 10px; ink: Theme.on-accent; }
                             }
                         }
                         if !item.running && item.failed : Text {
@@ -336,8 +377,8 @@ export component TranscriptView inherits Rectangle {
                             y: (parent.height - self.height) / 2;
                             width: tg-diff.preferred-width;
                             border-radius: 5px;
-                            background: Theme.surface;
-                            border-width: 1px; border-color: Theme.line;
+                            background: Theme.surface-2;
+                            border-width: 1px; border-color: Theme.matte-edge;
                             tg-diff := HorizontalLayout {
                                 padding-left: 6px; padding-right: 6px; spacing: 5px;
                                 Text { text: "+" + item.diff-added; color: Theme.diff-add; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
@@ -347,7 +388,7 @@ export component TranscriptView inherits Rectangle {
                     }
                 }
 
-                // kind == 2: Reasoning / Thinking Block (Freebuff SparkleGlyph + clean borderless trigger)
+                // kind == 2: Reasoning / Thinking Block (SparkleGlyph + vector chevron)
                 if item.kind == 2 : VerticalLayout {
                     spacing: 4px;
                     Rectangle {
@@ -372,7 +413,11 @@ export component TranscriptView inherits Rectangle {
                                 vertical-alignment: center;
                                 horizontal-stretch: 1;
                             }
-                            Text { text: item.expanded ? "v" : ">"; color: Theme.text-4; font-size: Theme.font-xs; vertical-alignment: center; }
+                            Rectangle {
+                                width: 12px;
+                                if item.expanded : ChevronDownGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-3; }
+                                if !item.expanded : ChevronRightGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-3; }
+                            }
                         }
                         thk-t := TouchArea { mouse-cursor: pointer; clicked => { root.toggle-block(item.id); } }
                     }
@@ -386,7 +431,7 @@ export component TranscriptView inherits Rectangle {
                     }
                 }
 
-                // kind == 3: Assistant Heading / Symbol Bullet / Prose / Code Block / Table + External Link + Msg Footer
+                // kind == 3: Assistant Heading / Symbol Bullet / Inline Flow Prose / Code Block / Table
                 if item.kind == 3 : asst-col := VerticalLayout {
                     width: parent.width;
                     spacing: 8px;
@@ -396,7 +441,7 @@ export component TranscriptView inherits Rectangle {
                         text: item.body;
                         color: Theme.text;
                         font-size: item.heading-level <= 1 ? Theme.font-title : (item.heading-level == 2 ? Theme.font-xl : Theme.font-lg);
-                        font-weight: 700;
+                        font-weight: 600;
                         wrap: word-wrap;
                     }
 
@@ -407,26 +452,32 @@ export component TranscriptView inherits Rectangle {
                             text: item.heading-level > 0 ? "◦" : "•";
                             color: Theme.accent;
                             font-size: Theme.font-lg;
-                            font-weight: 700;
+                            font-weight: 600;
                         }
                         Rectangle {
                             height: lc-txt.preferred-height + 4px;
                             width: lc-txt.preferred-width + 12px;
-                            border-radius: 5px;
-                            background: Theme.code-bg;
+                            border-radius: 4px;
+                            background: Theme.raised;
                             border-width: 1px;
-                            border-color: Theme.line-strong;
+                            border-color: Theme.line;
                             lc-txt := Text {
                                 text: item.lead-code;
                                 color: Theme.text;
                                 font-family: Theme.mono-font;
-                                font-size: Theme.font-base;
+                                font-size: Theme.font-sm;
                                 font-weight: 500;
                                 horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
                         }
-                        if item.body != "" : Text {
+                        if item.inline-spans.length > 0 : RichInlineFlow {
+                            horizontal-stretch: 1;
+                            min-width: 0px;
+                            spans: item.inline-spans;
+                            open-external(u) => { root.open-external(u); }
+                        }
+                        if item.inline-spans.length == 0 && item.body != "" : Text {
                             horizontal-stretch: 1;
                             min-width: 0px;
                             text: item.body;
@@ -436,7 +487,15 @@ export component TranscriptView inherits Rectangle {
                         }
                     }
 
-                    if item.body != "" && !item.is-heading && item.lead-code == "" : Text {
+                    // Rich inline flow paragraph (bold 600 + DM Mono pill badges + links)
+                    if !item.is-heading && item.lead-code == "" && item.inline-spans.length > 0 : RichInlineFlow {
+                        width: parent.width;
+                        spans: item.inline-spans;
+                        open-external(u) => { root.open-external(u); }
+                    }
+
+                    // Fallback plain paragraph
+                    if item.body != "" && !item.is-heading && item.lead-code == "" && item.inline-spans.length == 0 : Text {
                         width: parent.width;
                         text: item.body;
                         color: Theme.text;
@@ -444,7 +503,7 @@ export component TranscriptView inherits Rectangle {
                         wrap: word-wrap;
                     }
 
-                    if item.link-url != "" : HorizontalLayout {
+                    if item.link-url != "" && item.inline-spans.length == 0 : HorizontalLayout {
                         alignment: start;
                         Rectangle {
                             height: 22px;
@@ -465,50 +524,57 @@ export component TranscriptView inherits Rectangle {
                     }
 
                     if item.code-body != "" : Rectangle {
-                        border-radius: 10px;
-                        background: Theme.code-bg;
+                        border-radius: 8px;
+                        background: Theme.panel;
                         border-width: 1px;
                         border-color: Theme.line;
-                        height: code-inner.preferred-height;
+                        clip: true;
+                        height: code-outer.preferred-height;
 
-                        code-inner := VerticalLayout {
-                            padding: 10px;
-                            spacing: 6px;
-                            HorizontalLayout {
-                                height: 22px;
-                                padding-left: 2px; padding-right: 2px;
-                                Text {
-                                    text: item.code-lang != "" ? item.code-lang : "code";
-                                    color: Theme.text-3;
-                                    font-size: Theme.font-sm;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                    horizontal-stretch: 1;
-                                }
-                                Rectangle {
-                                    width: 54px;
-                                    height: 22px;
-                                    border-radius: 5px;
-                                    background: cp-t.has-hover ? Theme.raised : Theme.surface;
-                                    border-width: 1px; border-color: Theme.line;
-                                    HorizontalLayout {
-                                        padding-left: 6px; padding-right: 6px; spacing: 4px;
-                                        Rectangle { width: 11px; CopyGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-2; } }
-                                        Text { text: "Copy"; color: Theme.text-2; font-size: Theme.font-xs; vertical-alignment: center; }
+                        code-outer := VerticalLayout {
+                            spacing: 0px;
+                            Rectangle {
+                                height: 28px;
+                                background: Theme.surface-2;
+                                HorizontalLayout {
+                                    padding-left: 12px; padding-right: 8px; spacing: 6px;
+                                    Text {
+                                        text: item.code-lang != "" ? item.code-lang : "code";
+                                        color: Theme.text-3;
+                                        font-family: Theme.mono-font;
+                                        font-size: Theme.font-xs;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
                                     }
-                                    cp-t := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.copy-text(item.code-body); }
+                                    Rectangle {
+                                        width: 52px;
+                                        height: 20px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 4px;
+                                        background: cp-t.has-hover ? Theme.raised : transparent;
+                                        HorizontalLayout {
+                                            padding-left: 5px; padding-right: 5px; spacing: 4px;
+                                            Rectangle { width: 11px; CopyGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-2; } }
+                                            Text { text: "Copy"; color: Theme.text-2; font-size: Theme.font-xs; vertical-alignment: center; }
+                                        }
+                                        cp-t := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.copy-text(item.code-body); }
+                                        }
                                     }
                                 }
                             }
-                            Text {
-                                width: parent.width - 20px;
-                                text: item.code-body;
-                                color: Theme.text;
-                                font-family: Theme.mono-font;
-                                font-size: Theme.font-base;
-                                wrap: word-wrap;
+                            Rectangle { height: 1px; background: Theme.line; }
+                            VerticalLayout {
+                                padding: 12px;
+                                Text {
+                                    width: parent.width - 24px;
+                                    text: item.code-body;
+                                    color: Theme.text;
+                                    font-family: Theme.mono-font;
+                                    font-size: Theme.font-sm;
+                                    wrap: word-wrap;
+                                }
                             }
                         }
                     }
@@ -528,13 +594,13 @@ export component TranscriptView inherits Rectangle {
                                 background: trow.header ? Theme.surface-2 : transparent;
                                 Rectangle { y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.line; }
                                 HorizontalLayout {
-                                    padding-left: 10px; padding-right: 10px; spacing: 10px;
+                                    padding-left: 12px; padding-right: 12px; spacing: 10px;
                                     for cell in trow.cells : Text {
                                         horizontal-stretch: 1;
                                         text: cell;
                                         color: trow.header ? Theme.text : Theme.text-2;
-                                        font-size: Theme.font-base;
-                                        font-weight: trow.header ? 600 : 400;
+                                        font-size: Theme.font-sm;
+                                        font-weight: trow.header ? 500 : 400;
                                         vertical-alignment: center;
                                         overflow: elide;
                                     }
@@ -543,51 +609,52 @@ export component TranscriptView inherits Rectangle {
                         }
                     }
 
-                    // Freebuff msg-footer actions (Copy, Thumbs Up, Thumbs Down, Fork, Revert)
-                    if !item.running && (item.body != "" || item.code-body != "" || item.table-rows.length > 0) : HorizontalLayout {
-                        height: 22px;
+                    // msg-footer actions (subtle low-profile strip, full contrast on hover)
+                    if !item.running && item.inline-spans.length == 0 && (item.body != "" || item.code-body != "" || item.table-rows.length > 0) : HorizontalLayout {
+                        height: 20px;
                         spacing: 4px;
+                        opacity: (m-cp.has-hover || m-tu.has-hover || m-td.has-hover || m-fk.has-hover || m-rv.has-hover || item.feedback != 0) ? 1.0 : 0.4;
 
                         Rectangle {
-                            width: 24px; height: 22px; border-radius: 5px;
-                            background: m-cp.has-hover ? Theme.surface-2 : transparent;
-                            CopyGlyph { x: 6px; y: 5px; box: 12px; ink: m-cp.has-hover ? Theme.text : Theme.text-4; }
+                            width: 22px; height: 20px; border-radius: 4px;
+                            background: m-cp.has-hover ? Theme.raised : transparent;
+                            CopyGlyph { x: 5px; y: 4px; box: 12px; ink: m-cp.has-hover ? Theme.text : Theme.text-3; }
                             m-cp := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.copy-text(item.body != "" ? item.body : item.code-body); }
                             }
                         }
                         Rectangle {
-                            width: 24px; height: 22px; border-radius: 5px;
-                            background: item.feedback == 1 ? Theme.selection : (m-tu.has-hover ? Theme.surface-2 : transparent);
-                            ThumbsUpGlyph { x: 6px; y: 5px; box: 12px; ink: item.feedback == 1 ? Theme.accent : (m-tu.has-hover ? Theme.text : Theme.text-4); }
+                            width: 22px; height: 20px; border-radius: 4px;
+                            background: item.feedback == 1 ? Theme.selection : (m-tu.has-hover ? Theme.raised : transparent);
+                            ThumbsUpGlyph { x: 5px; y: 4px; box: 12px; ink: item.feedback == 1 ? Theme.accent : (m-tu.has-hover ? Theme.text : Theme.text-3); }
                             m-tu := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.thumbs-feedback(item.id, 1); }
                             }
                         }
                         Rectangle {
-                            width: 24px; height: 22px; border-radius: 5px;
-                            background: item.feedback == -1 ? Theme.surface-3 : (m-td.has-hover ? Theme.surface-2 : transparent);
-                            ThumbsDownGlyph { x: 6px; y: 5px; box: 12px; ink: item.feedback == -1 ? Theme.danger : (m-td.has-hover ? Theme.text : Theme.text-4); }
+                            width: 22px; height: 20px; border-radius: 4px;
+                            background: item.feedback == -1 ? Theme.surface-3 : (m-td.has-hover ? Theme.raised : transparent);
+                            ThumbsDownGlyph { x: 5px; y: 4px; box: 12px; ink: item.feedback == -1 ? Theme.danger : (m-td.has-hover ? Theme.text : Theme.text-3); }
                             m-td := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.thumbs-feedback(item.id, -1); }
                             }
                         }
                         Rectangle {
-                            width: 24px; height: 22px; border-radius: 5px;
-                            background: m-fk.has-hover ? Theme.surface-2 : transparent;
-                            ForkGlyph { x: 6px; y: 5px; box: 12px; ink: m-fk.has-hover ? Theme.text : Theme.text-4; }
+                            width: 22px; height: 20px; border-radius: 4px;
+                            background: m-fk.has-hover ? Theme.raised : transparent;
+                            ForkGlyph { x: 5px; y: 4px; box: 12px; ink: m-fk.has-hover ? Theme.text : Theme.text-3; }
                             m-fk := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.fork-from-turn(item.turn-id); }
                             }
                         }
                         Rectangle {
-                            width: 24px; height: 22px; border-radius: 5px;
-                            background: m-rv.has-hover ? Theme.surface-2 : transparent;
-                            RefreshGlyph { x: 6px; y: 5px; box: 11px; ink: m-rv.has-hover ? Theme.warn : Theme.text-4; }
+                            width: 22px; height: 20px; border-radius: 4px;
+                            background: m-rv.has-hover ? Theme.raised : transparent;
+                            RefreshGlyph { x: 5px; y: 4px; box: 11px; ink: m-rv.has-hover ? Theme.warn : Theme.text-3; }
                             m-rv := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.revert-turn(item.turn-id); }
@@ -603,14 +670,12 @@ export component TranscriptView inherits Rectangle {
                     }
                 }
 
-                // kind == 4: Terminal Command — compact Freebuff-style row
-                // Single-line: ⊞ Run  command-text   with expand chevron
+                // kind == 4: Terminal Command (mono command title + crisp icon)
                 if item.kind == 4 : VerticalLayout {
                     spacing: 0px;
 
-                    // Compact head row (no border card — matches Freebuff)
                     Rectangle {
-                        height: 30px;
+                        height: 28px;
                         border-radius: 7px;
                         background: cmd-t.has-hover ? Theme.surface-2 : transparent;
 
@@ -625,17 +690,18 @@ export component TranscriptView inherits Rectangle {
                                 width: 16px;
                                 TerminalGlyph { y: (parent.height - self.height) / 2; box: 13px; ink: item.failed ? Theme.danger : (item.running ? Theme.accent : Theme.text-3); }
                             }
-                            Text {
+                            if item.group-count <= 1 : Text {
                                 text: "Run";
                                 color: item.running ? Theme.accent : Theme.text-2;
                                 font-size: Theme.font-base;
-                                font-weight: 600;
+                                font-weight: 500;
                                 vertical-alignment: center;
                             }
                             Text {
                                 text: item.title;
-                                color: Theme.text-3;
-                                font-size: Theme.font-base;
+                                color: item.group-count > 1 ? Theme.text-2 : Theme.text-3;
+                                font-family: item.group-count > 1 ? Theme.ui-font : Theme.mono-font;
+                                font-size: item.group-count > 1 ? Theme.font-base : Theme.font-sm;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
@@ -654,134 +720,132 @@ export component TranscriptView inherits Rectangle {
                         }
                     }
 
-                    // Expanded command output
                     if item.expanded && item.body != "" : Rectangle {
                         border-radius: 6px;
                         background: Theme.code-bg;
                         border-width: 1px; border-color: Theme.line;
                         height: min(220px, cmd-out.preferred-height + 12px);
                         clip: true;
-                            cmd-out := Text {
-                                x: 8px; y: 6px;
-                                width: parent.width - 16px;
-                                text: item.body;
+                        cmd-out := Text {
+                            x: 10px; y: 6px;
+                            width: parent.width - 20px;
+                            text: item.body;
+                            color: Theme.text-2;
+                            font-family: Theme.mono-font;
+                            font-size: Theme.font-sm;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+
+                // kind == 5: File Edit
+                if item.kind == 5 : VerticalLayout {
+                    spacing: 0px;
+
+                    Rectangle {
+                        height: 28px;
+                        border-radius: 7px;
+                        background: edt-t.has-hover ? Theme.surface-2 : transparent;
+
+                        edt-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.toggle-block(item.id); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 4px; padding-right: 8px; spacing: 7px;
+                            Rectangle {
+                                width: 16px;
+                                PencilGlyph { y: (parent.height - self.height) / 2; box: 13px; ink: Theme.accent; }
+                            }
+                            Text {
+                                text: item.title;
                                 color: Theme.text-2;
-                                font-family: Theme.mono-font;
-                                font-size: Theme.font-sm;
-                                wrap: word-wrap;
+                                font-size: Theme.font-base;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                horizontal-stretch: 1;
                             }
+                            if item.diff-added > 0 : Text { text: "+" + item.diff-added; color: Theme.diff-add; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
+                            if item.diff-removed > 0 : Text { text: "-" + item.diff-removed; color: Theme.diff-del; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
                         }
                     }
 
-                    // kind == 5: File Edit — compact Freebuff-style row
-                    if item.kind == 5 : VerticalLayout {
-                        spacing: 0px;
+                    if item.expanded && (item.diff-lines.length > 0 || item.body != "") : Rectangle {
+                        border-radius: 8px;
+                        background: Theme.surface;
+                        border-width: 1px; border-color: Theme.line;
+                        height: diff-wrap.preferred-height;
 
-                        Rectangle {
-                            height: 30px;
-                            border-radius: 7px;
-                            background: edt-t.has-hover ? Theme.surface-2 : transparent;
+                        diff-wrap := VerticalLayout {
+                            padding: 6px;
+                            spacing: 4px;
 
-                            edt-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.toggle-block(item.id); }
+                            if item.diff-lines.length > 0 : ColorDiffList {
+                                lines: item.diff-lines;
+                                commentable: true;
+                                line-clicked(ln, txt) => {
+                                    root.diff-comment-target = item.title + ":" + ln + " | " + txt;
+                                    root.diff-comment-draft = "";
+                                }
                             }
-
-                            HorizontalLayout {
-                                padding-left: 4px; padding-right: 8px; spacing: 7px;
-                                Rectangle {
-                                    width: 16px;
-                                    PencilGlyph { y: (parent.height - self.height) / 2; box: 13px; ink: Theme.accent; }
-                                }
-                                Text {
-                                    text: item.title;
-                                    color: Theme.text-2;
-                                    font-size: Theme.font-base;
-                                    font-weight: 500;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    horizontal-stretch: 1;
-                                }
-                                if item.diff-added > 0 : Text { text: "+" + item.diff-added; color: Theme.diff-add; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
-                                if item.diff-removed > 0 : Text { text: "-" + item.diff-removed; color: Theme.diff-del; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
-                            }
-                        }
-
-                        // Expanded diff view with colored green/red lines matching Freebuff
-                        if item.expanded && (item.diff-lines.length > 0 || item.body != "") : Rectangle {
-                            border-radius: 8px;
-                            background: Theme.surface;
-                            border-width: 1px; border-color: Theme.line;
-                            height: diff-wrap.preferred-height;
-
-                            diff-wrap := VerticalLayout {
-                                padding: 6px;
-                                spacing: 4px;
-
-                                if item.diff-lines.length > 0 : ColorDiffList {
-                                    lines: item.diff-lines;
-                                    commentable: true;
-                                    line-clicked(ln, txt) => {
-                                        root.diff-comment-target = item.title + ":" + ln + " | " + txt;
-                                        root.diff-comment-draft = "";
-                                    }
-                                }
-                                if item.diff-lines.length == 0 : DiffTextView {
-                                    raw-diff: item.body;
-                                    compact: true;
-                                }
+                            if item.diff-lines.length == 0 : DiffTextView {
+                                raw-diff: item.body;
+                                compact: true;
                             }
                         }
                     }
+                }
 
-                    // kind == 6: Read / Search / List / Subagent / Compacted context (semantic Freebuff icons)
-                    if item.kind == 6 : VerticalLayout {
-                        spacing: 3px;
-                        Rectangle {
-                            height: 28px;
-                            border-radius: 7px;
-                            background: tl-t.has-hover ? Theme.surface-2 : transparent;
+                // kind == 6: Read / Search / List / Subagent / Compacted context (semantic icons + vector chevrons)
+                if item.kind == 6 : VerticalLayout {
+                    spacing: 3px;
+                    Rectangle {
+                        height: 28px;
+                        border-radius: 7px;
+                        background: tl-t.has-hover ? Theme.surface-2 : transparent;
 
-                            tl-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.toggle-block(item.id); }
-                            }
+                        tl-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.toggle-block(item.id); }
+                        }
 
-                            HorizontalLayout {
-                                padding-left: 4px; padding-right: 8px; spacing: 7px;
-                                Rectangle {
-                                    width: 16px;
-                                    if item.subtitle == "compact" : RefreshGlyph {
-                                        y: (parent.height - self.height) / 2;
-                                        box: 13px;
-                                        ink: item.running ? Theme.warn : Theme.accent;
-                                    }
-                                    if item.title == "Read" : FileGlyph {
-                                        y: (parent.height - self.height) / 2;
-                                        box: 13px;
-                                        ink: item.running ? Theme.accent : #60a5fa;
-                                    }
-                                    if item.title == "Fetch" : GlobeGlyph {
-                                        y: (parent.height - self.height) / 2;
-                                        box: 13px;
-                                        ink: item.running ? Theme.accent : #a78bfa;
-                                    }
-                                    if item.title == "Subagent" : SparkleGlyph {
-                                        y: (parent.height - self.height) / 2;
-                                        box: 13px;
-                                        ink: item.running ? Theme.accent : Theme.warn;
-                                    }
-                                    if item.title == "list" || item.title == "glob" : ListGlyph {
-                                        y: (parent.height - self.height) / 2;
-                                        box: 13px;
-                                        ink: item.running ? Theme.accent : Theme.text-3;
-                                    }
-                                    if item.subtitle != "compact" && item.title != "Read" && item.title != "Fetch" && item.title != "Subagent" && item.title != "list" && item.title != "glob" : SearchGlyph {
-                                        y: (parent.height - self.height) / 2;
-                                        box: 13px;
-                                        ink: item.running ? Theme.accent : Theme.text-3;
-                                    }
+                        HorizontalLayout {
+                            padding-left: 4px; padding-right: 8px; spacing: 7px;
+                            Rectangle {
+                                width: 16px;
+                                if item.subtitle == "compact" : RefreshGlyph {
+                                    y: (parent.height - self.height) / 2;
+                                    box: 13px;
+                                    ink: item.running ? Theme.warn : Theme.accent;
                                 }
+                                if item.title == "Read" : FileGlyph {
+                                    y: (parent.height - self.height) / 2;
+                                    box: 13px;
+                                    ink: item.running ? Theme.accent : #60a5fa;
+                                }
+                                if item.title == "Fetch" : GlobeGlyph {
+                                    y: (parent.height - self.height) / 2;
+                                    box: 13px;
+                                    ink: item.running ? Theme.accent : #a78bfa;
+                                }
+                                if item.title == "Subagent" : SparkleGlyph {
+                                    y: (parent.height - self.height) / 2;
+                                    box: 13px;
+                                    ink: item.running ? Theme.accent : Theme.warn;
+                                }
+                                if item.title == "list" || item.title == "glob" : ListGlyph {
+                                    y: (parent.height - self.height) / 2;
+                                    box: 13px;
+                                    ink: item.running ? Theme.accent : Theme.text-3;
+                                }
+                                if item.subtitle != "compact" && item.title != "Read" && item.title != "Fetch" && item.title != "Subagent" && item.title != "list" && item.title != "glob" : SearchGlyph {
+                                    y: (parent.height - self.height) / 2;
+                                    box: 13px;
+                                    ink: item.running ? Theme.accent : Theme.text-3;
+                                }
+                            }
                             Text {
                                 text: item.title;
                                 color: item.subtitle == "compact" ? Theme.text : Theme.text-2;
@@ -793,15 +857,14 @@ export component TranscriptView inherits Rectangle {
                             }
                             if item.subtitle != "" : Text {
                                 text: item.subtitle;
-                                color: item.subtitle == "compact" ? Theme.accent : Theme.text-4;
+                                color: item.subtitle == "compact" ? Theme.accent : Theme.text-3;
                                 font-size: Theme.font-sm;
                                 vertical-alignment: center;
                             }
-                            if item.body != "" : Text {
-                                text: item.expanded ? "v" : ">";
-                                color: Theme.text-4;
-                                font-size: Theme.font-xs;
-                                vertical-alignment: center;
+                            if item.body != "" : Rectangle {
+                                width: 12px;
+                                if item.expanded : ChevronDownGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-3; }
+                                if !item.expanded : ChevronRightGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-3; }
                             }
                         }
                     }
@@ -817,6 +880,7 @@ export component TranscriptView inherits Rectangle {
                             width: parent.width - 20px;
                             text: item.body;
                             color: Theme.text-2;
+                            font-family: Theme.mono-font;
                             font-size: Theme.font-sm;
                             wrap: word-wrap;
                         }
@@ -841,58 +905,6 @@ export component TranscriptView inherits Rectangle {
                             font-size: Theme.font-sm;
                             wrap: word-wrap;
                         }
-                    }
-                }
-            }
-
-            // Active Agent Todo Plan Card
-            if root.todos.length > 0 : Rectangle {
-                border-radius: 10px;
-                background: Theme.surface;
-                border-width: 1px;
-                border-color: Theme.line;
-                height: td-col.preferred-height;
-                td-col := VerticalLayout {
-                    padding: 10px; spacing: 5px;
-                    Text { text: "TASK PLAN"; color: Theme.text-3; font-size: Theme.font-2xs; font-weight: 700; letter-spacing: 0.7px; }
-                    for td in root.todos : HorizontalLayout {
-                        spacing: 8px; height: 20px;
-                        Rectangle {
-                            width: 10px;
-                            Rectangle {
-                                y: (parent.height - self.height) / 2;
-                                width: 7px; height: 7px; border-radius: 3.5px;
-                                background: td.status == "completed"
-                                    ? Theme.accent
-                                    : (td.status == "in_progress" ? Theme.warn : Theme.text-4);
-                            }
-                        }
-                        Text { text: td.content; color: td.status == "completed" ? Theme.text-3 : Theme.text; font-size: Theme.font-base; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                    }
-                }
-            }
-
-            // Suggested Post-Turn Followup Chips
-            if root.followups.length > 0 && !root.is-busy : HorizontalLayout {
-                spacing: 6px;
-                for fp in root.followups : Rectangle {
-                    height: 28px;
-                    width: fp-lbl.preferred-width + 20px;
-                    border-radius: 8px;
-                    background: fp-t.has-hover ? Theme.raised : Theme.surface;
-                    border-width: 1px;
-                    border-color: fp-t.has-hover ? Theme.accent : Theme.line;
-                    fp-lbl := Text {
-                        text: fp.label;
-                        color: fp-t.has-hover ? Theme.accent : Theme.text-2;
-                        font-size: Theme.font-sm;
-                        font-weight: 500;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    fp-t := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.send-prompt(fp.prompt); }
                     }
                 }
             }
@@ -923,7 +935,7 @@ export component TranscriptView inherits Rectangle {
             }
         }
 
-        // Transcript Right-Edge Jump Minimap (Freebuff vertical turn bars)
+        // Transcript Right-Edge Jump Minimap (vertical turn bars)
         if root.items.length > 2 : Rectangle {
             x: parent.width - 12px;
             y: 12px;

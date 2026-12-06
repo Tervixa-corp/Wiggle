@@ -21,7 +21,7 @@ export component RailButton inherits Rectangle {
 
     width: 36px;
     height: 36px;
-    border-radius: 9px;
+    border-radius: 12px;
     background: root.active ? Theme.raised : (t.has-hover ? Theme.surface-2 : transparent);
 
     @children
@@ -76,7 +76,7 @@ export component TopIconButton inherits Rectangle {
 
     width: 28px;
     height: 28px;
-    border-radius: 7px;
+    border-radius: 10px;
     opacity: root.disabled ? 0.35 : 1.0;
     background: root.active
         ? Theme.raised

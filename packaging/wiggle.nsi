@@ -45,7 +45,7 @@ VIAddVersionKey "LegalCopyright"  "MIT License. Developed by Tervixa Corporation
 !define MUI_FINISHPAGE_LINK "Developed by Tervixa Corporation"
 !define MUI_FINISHPAGE_LINK_LOCATION "https://tervixa.in"
 !define MUI_WELCOMEPAGE_TITLE "${APP_NAME}"
-!define MUI_WELCOMEPAGE_TEXT "This installs ${APP_NAME} ${APP_VERSION}, a native local-first AI software engineering desktop app by ${APP_PUBLISHER}.$\r$\n$\r$\nIt includes the native Windows desktop interface powered by the bundled OpenCode AI engine (there is nothing to install separately). Nothing is installed machine-wide and no administrator rights are needed.$\r$\n$\r$\nYour API keys, sessions, plugins and memory stay on this machine."
+!define MUI_WELCOMEPAGE_TEXT "This installs ${APP_NAME} ${APP_VERSION}, a native local-first AI software engineering desktop app by ${APP_PUBLISHER}.$\r$\n$\r$\nIt includes the native Windows desktop interface powered by the bundled AI engine (there is nothing to install separately). Nothing is installed machine-wide and no administrator rights are needed.$\r$\n$\r$\nYour API keys, sessions, plugins and memory stay on this machine."
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "stage\LICENSE"
@@ -78,7 +78,6 @@ Section "Tervixa Wiggle" SecMain
   ; Remove legacy WebView/Node/debug files if upgrading over an older folder.
   RMDir /r "$INSTDIR\app"
   RMDir /r "$INSTDIR\node"
-  Delete "$INSTDIR\WebView2*.dll"
   Delete "$INSTDIR\Microsoft.Web.WebView2*.dll"
   Delete "$INSTDIR\wiggle-ui.exe"
   Delete "$INSTDIR\Tervixa Wiggle.exe.old-launcher"

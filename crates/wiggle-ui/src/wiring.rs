@@ -19,7 +19,8 @@ pub fn wire_navigation(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         ui.set_settings_open(false);
         let reuse_idx = {
             let state = app.borrow();
-            if state.blocks.is_empty() && !state.turns.active {
+            let active_rt = state.active_rt();
+            if active_rt.blocks.is_empty() && !active_rt.turns.active {
                 Some(state.active)
             } else {
                 let ws_str = state.settings.workspace().display().to_string();
@@ -92,6 +93,7 @@ pub fn wire_navigation(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let mut state = app.borrow_mut();
         state.aux_open = mode == 0;
         ui.set_aux_open(state.aux_open);
+        ui.set_code_chat_mode(mode);
         ui.set_status(if mode == 1 { "Chat focus mode" } else { "Code workbench mode" }.into());
     });
 }
@@ -117,10 +119,16 @@ pub fn wire_navigation(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let idx = id as usize;
         if let Some(sid) = state.store.sessions.get(idx).map(|s| s.id.clone()) {
             state.open_tab_ids.retain(|t| t != &sid);
+            state.save_local_blocks_for(&sid);
+            state.runtimes.remove(&sid);
+            state.unread_sessions.remove(&sid);
+            state.persist_sessions();
         }
         if state.open_tab_ids.is_empty() {
+            let ws = state.settings.workspace();
+            open_new_session_in(&mut state, &ui, ws, "New session ready");
             drop(state);
-            ui.invoke_new_session();
+            refresh(&ui, &app.borrow());
             return;
         }
         if idx == state.active {
@@ -160,14 +168,38 @@ pub fn wire_navigation(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     ui.on_switch_right_tab(move |tab| {
         let Some(ui) = weak.upgrade() else { return };
         let mut state = app.borrow_mut();
+        if !state.open_right_tabs.contains(&tab) {
+            state.open_right_tabs.push(tab);
+        }
         state.right_tab = tab;
         state.aux_open = true;
-        if tab == 3 {
+        if tab == 2 {
+            ensure_pty_started(&mut state, &ui);
+        } else if tab == 3 {
             spawn_changes_refresh(state.bg_tx.clone(), state.settings.workspace());
         } else if tab == 4 {
-            sync_usage_telemetry_to_ui(&ui, state.active_session_id.as_deref());
+            sync_usage_telemetry_to_ui(&ui, state.active_session_id());
         } else if tab == 5 {
             spawn_env_info_refresh(state.bg_tx.clone(), state.settings.workspace());
+        }
+        refresh(&ui, &state);
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_close_right_tab(move |tab| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut state = app.borrow_mut();
+        if let Some(pos) = state.open_right_tabs.iter().position(|&id| id == tab) {
+            state.open_right_tabs.remove(pos);
+            if state.open_right_tabs.is_empty() {
+                state.aux_open = false;
+            } else if state.right_tab == tab {
+                let next_idx = pos.min(state.open_right_tabs.len() - 1);
+                state.right_tab = state.open_right_tabs[next_idx];
+            }
         }
         refresh(&ui, &state);
     });
@@ -179,7 +211,17 @@ pub fn wire_navigation(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     ui.on_toggle_aux_panel(move || {
         let Some(ui) = weak.upgrade() else { return };
         let mut state = app.borrow_mut();
-        state.aux_open = ui.get_aux_open();
+        if state.aux_open {
+            state.aux_open = false;
+        } else {
+            state.aux_open = true;
+            if state.open_right_tabs.is_empty() {
+                state.open_right_tabs.push(6);
+                state.right_tab = 6;
+            } else if !state.open_right_tabs.contains(&state.right_tab) {
+                state.right_tab = state.open_right_tabs[0];
+            }
+        }
         refresh(&ui, &state);
     });
 }
@@ -193,38 +235,25 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     ui.on_new_session(move || {
         let Some(ui) = weak.upgrade() else { return };
         let mut state = app.borrow_mut();
-        state.blocks.clear();
-        state.compacted_block_offset = 0;
-        state.collapsed_turns.clear();
-        state.active_working_id = None;
-        state.turn_started_at = None;
-        state.turns.failed();
-        state.compacting_turn = false;
-        state.compacted_since_turn = -1;
-        state.session_stopped_banner = false;
-        state.block_feedback.clear();
-        state.diff_comments.clear();
-        state.expanded_tool_groups.clear();
-        state.permissions.clear();
-        state.last_error.clear();
-        state.save_active_local_blocks();
-        state.snapshots.clear();
-        state.expanded_diff_files.clear();
-        let ws_str = state.settings.workspace().display().to_string();
-        let idx = state.store.create_in_workspace(&ws_str);
-        state.active = idx;
-        let sid = state.store.sessions.get(idx).map(|s| s.id.clone()).unwrap_or_default();
-        state.pending_local_session_id = Some(sid.clone());
-        state.ensure_tab_open(&sid);
-        state.record_history(&sid);
-        state.persist_sessions();
-        let ws = state.settings.workspace();
-        let model = engine_model(&state.settings);
-        if let Some(engine) = state.engine.as_ref() {
-            engine.new_session(ws, model);
+        let active_rt = state.active_rt();
+        let already_empty_new_chat = state.store.sessions.get(state.active).is_some_and(|s| {
+            !s.archived
+                && s.name.trim() == "New chat"
+                && s.messages.is_empty()
+                && active_rt.blocks.is_empty()
+                && !active_rt.turns.active
+        });
+        if already_empty_new_chat {
+            drop(state);
+            ui.set_settings_open(false);
+            ui.set_composer_focus_tick(ui.get_composer_focus_tick() + 1);
+            ui.set_status("Ready for new chat".into());
+            return;
         }
+        let ws = state.settings.workspace();
+        open_new_session_in(&mut state, &ui, ws, "New session ready");
         drop(state);
-        ui.set_status("New session ready".into());
+        ui.set_composer_focus_tick(ui.get_composer_focus_tick() + 1);
         refresh(&ui, &app.borrow());
     });
 }
@@ -237,16 +266,9 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let folder = PathBuf::from(path.to_string());
         if folder.is_dir() {
             let mut state = app.borrow_mut();
-            let idx = state.store.create_in_workspace(&folder.display().to_string());
-            state.active = idx;
-            let sid = state.store.sessions.get(idx).map(|s| s.id.clone()).unwrap_or_default();
-            state.pending_local_session_id = Some(sid.clone());
-            state.ensure_tab_open(&sid);
-            state.record_history(&sid);
-            state.persist_sessions();
-            activate_workspace_folder(&mut state, &ui, folder, true);
+            open_new_session_in(&mut state, &ui, folder, "New project session ready");
             drop(state);
-            ui.set_status("New project session ready".into());
+            ui.set_composer_focus_tick(ui.get_composer_focus_tick() + 1);
             refresh(&ui, &app.borrow());
         }
     });
@@ -274,16 +296,8 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let folder = PathBuf::from(path.to_string());
         if folder.is_dir() {
             let mut state = app.borrow_mut();
-            let idx = state.store.create_in_workspace(&folder.display().to_string());
-            state.active = idx;
-            let sid = state.store.sessions.get(idx).map(|s| s.id.clone()).unwrap_or_default();
-            state.pending_local_session_id = Some(sid.clone());
-            state.ensure_tab_open(&sid);
-            state.record_history(&sid);
-            state.persist_sessions();
-            activate_workspace_folder(&mut state, &ui, folder, true);
+            open_new_session_in(&mut state, &ui, folder, "Switched workspace");
             drop(state);
-            ui.set_status("Switched workspace".into());
             refresh(&ui, &app.borrow());
         }
     });
@@ -311,7 +325,6 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let mut state = app.borrow_mut();
         switch_to_session(&mut state, &ui, id as usize, true);
-        sync_workspace_views(&ui, &state);
         drop(state);
         refresh(&ui, &app.borrow());
     });
@@ -321,10 +334,12 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let app = app.clone();
     let weak = ui.as_weak();
     ui.on_query_changed(move |text| {
-        app.borrow_mut().query = text.to_string();
-        if let Some(ui) = weak.upgrade() {
-            refresh(&ui, &app.borrow());
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_query() != text {
+            ui.set_query(text.clone());
         }
+        app.borrow_mut().query = text.to_string();
+        refresh(&ui, &app.borrow());
     });
 }
 
@@ -358,26 +373,39 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let app = app.clone();
     let weak = ui.as_weak();
     ui.on_delete_session(move |id| {
+        let Some(ui) = weak.upgrade() else { return };
         let mut state = app.borrow_mut();
         let idx = id as usize;
+        let deleting_active = idx == state.active;
         if let Some(sess) = state.store.sessions.get(idx).cloned() {
             state.open_tab_ids.retain(|t| t != &sess.id);
+            state.nav_history.retain(|h| h != &sess.id);
+            state.unread_sessions.remove(&sess.id);
+            state.runtimes.remove(&sess.id);
             if sess.is_opencode {
-                if let Some(engine) = state.engine.as_ref() {
+                if let Some(engine) = state
+                    .runtimes
+                    .values()
+                    .find_map(|rt| rt.engine.as_ref())
+                {
                     engine.delete_session(sess.id);
                 }
             }
         }
         state.store.delete(idx);
         state.renaming = -1;
-        if state.active >= state.store.sessions.len() {
-            state.active = state.store.sessions.len().saturating_sub(1);
+        if state.store.sessions.is_empty() {
+            let ws = state.settings.workspace();
+            open_new_session_in(&mut state, &ui, ws, "New session ready");
+        } else if deleting_active {
+            let next_idx = state.active.min(state.store.sessions.len() - 1);
+            switch_to_session(&mut state, &ui, next_idx, false);
+        } else {
+            state.reconcile_active_index();
         }
         state.persist_sessions();
         drop(state);
-        if let Some(ui) = weak.upgrade() {
-            refresh(&ui, &app.borrow());
-        }
+        refresh(&ui, &app.borrow());
     });
 }
 
@@ -418,22 +446,14 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let ws = app.borrow().settings.workspace();
         match core::workspace::git_create_worktree(&ws, hint.as_str()) {
             Ok(wt_path) => {
-                let wt_str = wt_path.display().to_string();
                 let mut state = app.borrow_mut();
-                let idx = state.store.create_in_workspace(&wt_str);
-                state.active = idx;
-                let sid = state
-                    .store
-                    .sessions
-                    .get(idx)
-                    .map(|s| s.id.clone())
-                    .unwrap_or_default();
-                state.ensure_tab_open(&sid);
-                state.record_history(&sid);
-                state.persist_sessions();
-                activate_workspace_folder(&mut state, &ui, wt_path.clone(), true);
+                open_new_session_in(
+                    &mut state,
+                    &ui,
+                    wt_path.clone(),
+                    &format!("Worktree created: {}", wt_path.display()),
+                );
                 drop(state);
-                ui.set_status(format!("Worktree created: {}", wt_path.display()).into());
                 refresh(&ui, &app.borrow());
             }
             Err(err) => {
@@ -447,11 +467,102 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
 {
     let app = app.clone();
     let weak = ui.as_weak();
+    ui.on_switch_worktree(move |wt_path_str| {
+        let Some(ui) = weak.upgrade() else { return };
+        let target = PathBuf::from(wt_path_str.as_str());
+        if !target.is_dir() {
+            show_notice(&ui, "Worktree directory not found on disk", true);
+            return;
+        }
+        let mut state = app.borrow_mut();
+        let target_norm = target.display().to_string();
+        if let Some(existing_idx) = state
+            .store
+            .sessions
+            .iter()
+            .position(|s| !s.archived && s.cwd.eq_ignore_ascii_case(&target_norm))
+        {
+            switch_to_session(&mut state, &ui, existing_idx, true);
+            ui.set_status(format!("Switched worktree: {}", target.display()).into());
+        } else {
+            open_new_session_in(
+                &mut state,
+                &ui,
+                target.clone(),
+                &format!("Switched worktree: {}", target.display()),
+            );
+        }
+        refresh(&ui, &state);
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_remove_worktree(move |wt_path_str| {
+        let Some(ui) = weak.upgrade() else { return };
+        let target = PathBuf::from(wt_path_str.as_str());
+        let (root, main_fallback) = {
+            let state = app.borrow();
+            let main = state
+                .git_worktrees
+                .iter()
+                .find(|w| w.is_main)
+                .map(|w| PathBuf::from(&w.path));
+            (state.settings.workspace(), main)
+        };
+        let git_root = if target == root {
+            main_fallback.clone().unwrap_or_else(|| root.clone())
+        } else {
+            root.clone()
+        };
+        match core::workspace::git_remove_worktree(&git_root, &target) {
+            Ok(()) => {
+                if target == root {
+                    if let Some(main_dir) = main_fallback.filter(|p| p.is_dir()) {
+                        let mut state = app.borrow_mut();
+                        let main_str = main_dir.display().to_string();
+                        if let Some(existing_idx) = state
+                            .store
+                            .sessions
+                            .iter()
+                            .position(|s| !s.archived && s.cwd.eq_ignore_ascii_case(&main_str))
+                        {
+                            switch_to_session(&mut state, &ui, existing_idx, true);
+                        } else {
+                            open_new_session_in(
+                                &mut state,
+                                &ui,
+                                main_dir,
+                                &format!("Removed worktree {}", target.display()),
+                            );
+                        }
+                    }
+                } else {
+                    let state = app.borrow();
+                    spawn_git_refresh(state.bg_tx.clone(), git_root);
+                }
+                ui.set_status(format!("Removed worktree {}", target.display()).into());
+                ui.set_settings_feedback(format!("Removed worktree {}", target.display()).into());
+                refresh(&ui, &app.borrow());
+            }
+            Err(err) => {
+                show_notice(&ui, &err, true);
+                ui.set_settings_feedback(err.into());
+            }
+        }
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
     ui.on_fork_session(move || {
         let Some(ui) = weak.upgrade() else { return };
         let (parent_sid, has_engine, ws, model, snapshot_blocks, summary) = {
             let state = app.borrow();
-            let tail: Vec<String> = state
+            let rt = state.active_rt();
+            let tail: Vec<String> = rt
                 .blocks
                 .iter()
                 .filter(|b| b.kind == 0 || b.kind == 3)
@@ -466,39 +577,44 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 .rev()
                 .collect();
             (
-                state.active_session_id.clone(),
-                state.engine.is_some(),
-                state.settings.workspace(),
+                state.active_session_id().map(|s| s.to_string()),
+                rt.engine.is_some(),
+                rt.cwd.clone(),
                 engine_model(&state.settings),
-                state.blocks.clone(),
+                rt.blocks.clone(),
                 tail.join("\n\n"),
             )
         };
 
         if let (Some(sid), true) = (parent_sid, has_engine) {
             let mut state = app.borrow_mut();
-            state.collapsed_turns.clear();
-            state.active_working_id = None;
-            state.turn_started_at = None;
-            state.turns.failed();
-            state.compacting_turn = false;
-            state.compacted_since_turn = -1;
-            state.session_stopped_banner = false;
-            state.diff_comments.clear();
-            state.expanded_tool_groups.clear();
-            state.permissions.clear();
-            state.last_error.clear();
-            state.blocks = snapshot_blocks;
+            state.save_active_local_blocks();
+            let protected = state.protected_session_ids();
+            let ws_str = ws.display().to_string();
+            let idx = state
+                .store
+                .create_in_workspace_protected(&ws_str, &protected);
+            state.active = idx;
+            let new_id = state
+                .store
+                .sessions
+                .get(idx)
+                .map(|s| s.id.clone())
+                .unwrap_or_default();
+            state.active_key = new_id.clone();
             state.work_seq += 1;
-            let id = format!("fork_{}", state.work_seq);
-            push_block(
-                &mut state,
+            let fork_block_id = format!("fork_{}", state.work_seq);
+            let mut new_rt = SessionRuntime::new(new_id.clone(), ws.clone(), false);
+            new_rt.blocks = snapshot_blocks;
+            push_block_rt(
+                &mut new_rt,
                 TranscriptBlock {
-                    id,
+                    id: fork_block_id,
                     kind: 7,
                     title: String::new(),
                     subtitle: String::new(),
-                    body: "Branched session via OpenCode ACP fork".to_string(),
+                    file_path: String::new(),
+                    body: "Branched session via ACP fork".to_string(),
                     expanded: false,
                     running: false,
                     failed: false,
@@ -507,22 +623,20 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                     turn_id: 0,
                 },
             );
-            let ws_str = ws.display().to_string();
-            let idx = state.store.create_in_workspace(&ws_str);
-            state.active = idx;
-            let new_id = state
-                .store
-                .sessions
-                .get(idx)
-                .map(|s| s.id.clone())
-                .unwrap_or_default();
+            new_rt.engine = Some(engine::worker::EngineWorker::start_with(
+                engine::worker::InitialSession::Fork {
+                    from_session_id: sid,
+                    workspace: ws,
+                    model,
+                },
+            ));
+            state.runtimes.insert(new_id.clone(), new_rt);
             state.ensure_tab_open(&new_id);
             state.record_history(&new_id);
-            state.pending_local_session_id = Some(new_id);
             state.persist_sessions();
-            if let Some(engine) = state.engine.as_ref() {
-                engine.fork_session(sid, ws, model);
-            }
+            state.transcript_fingerprint.set(None);
+            sync_config_to_ui(&ui, &state);
+            sync_active_session_bar(&ui, &state);
             drop(state);
             ui.set_status("Forked conversation branch".into());
             refresh(&ui, &app.borrow());
@@ -541,6 +655,7 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                     kind: 7,
                     title: String::new(),
                     subtitle: String::new(),
+                    file_path: String::new(),
                     body: format!("Forked context seed ready ({} chars)", summary.len()),
                     expanded: false,
                     running: false,
@@ -566,6 +681,9 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     ui.on_composer_edited(move |text| {
         let Some(ui) = weak.upgrade() else { return };
         let raw = text.to_string();
+        if ui.get_composer().as_str() != raw.as_str() {
+            ui.set_composer(text);
+        }
         let state = app.borrow();
         if raw.starts_with('/') && !raw.contains(' ') {
             let cmds = build_slash_commands(&state, &raw);
@@ -649,18 +767,90 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let weak = ui.as_weak();
     ui.on_cancel_turn(move || {
         let Some(ui) = weak.upgrade() else { return };
-        {
+        let banner = {
             let mut state = app.borrow_mut();
-            state.session_stopped_banner = !state.last_user_prompt.is_empty();
-            state.turns.failed();
-            state.permissions.clear();
-            if let Some(engine) = state.engine.as_ref() {
+            let rt = state.active_rt_mut();
+            rt.session_stopped_banner = !rt.last_user_prompt.is_empty();
+            rt.turns.active = false;
+            rt.turn_started_at = None;
+            rt.active_working_id = None;
+            rt.permissions.clear();
+            if let Some(engine) = rt.engine.as_ref() {
                 engine.cancel();
             }
-        }
-        ui.set_session_stopped_banner(app.borrow().session_stopped_banner);
-        ui.set_status("Cancelling…".into());
+            rt.session_stopped_banner
+        };
+        ui.set_session_stopped_banner(banner);
+        ui.set_status("Cancelling active turn…".into());
         refresh(&ui, &app.borrow());
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_steer_turn(move |text| {
+        let Some(ui) = weak.upgrade() else { return };
+        let trimmed = text.trim().to_string();
+        if trimmed.is_empty() {
+            return;
+        }
+        {
+            let mut state = app.borrow_mut();
+            state.work_seq += 1;
+            let steer_id = format!("steer_{}", state.work_seq);
+            let rt = state.active_rt_mut();
+            let attachments = std::mem::take(&mut rt.attachments);
+            rt.current_turn_id += 1;
+            let tid = rt.current_turn_id;
+            push_block_rt(
+                rt,
+                TranscriptBlock {
+                    id: steer_id,
+                    kind: 0,
+                    title: "Steering".to_string(),
+                    subtitle: String::new(),
+                    file_path: String::new(),
+                    body: trimmed.clone(),
+                    expanded: true,
+                    running: false,
+                    failed: false,
+                    diff_added: 0,
+                    diff_removed: 0,
+                    turn_id: tid,
+                },
+            );
+            if let Some(engine) = rt.engine.as_ref() {
+                engine.steer(trimmed, attachments);
+            }
+        }
+        ui.set_composer("".into());
+        ui.set_slash_menu_open(false);
+        ui.set_mention_menu_open(false);
+        ui.set_status("Sent steering instruction".into());
+        refresh(&ui, &app.borrow());
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_attach_pasted_image(move |name, data| {
+        let Some(ui) = weak.upgrade() else { return };
+        match core::workspace::save_pasted_image(name.as_str(), data.as_str()) {
+            Ok(path) => {
+                let mut state = app.borrow_mut();
+                let rt = state.active_rt_mut();
+                if !rt.attachments.contains(&path) {
+                    rt.attachments.push(path.clone());
+                }
+                ui.set_status(format!("Attached image {}", path.file_name().and_then(|n| n.to_str()).unwrap_or("image")).into());
+                refresh(&ui, &state);
+            }
+            Err(err) => {
+                show_notice(&ui, &err, true);
+            }
+        }
     });
 }
 
@@ -671,8 +861,9 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let prompt = {
             let mut state = app.borrow_mut();
-            state.session_stopped_banner = false;
-            state.last_user_prompt.clone()
+            let rt = state.active_rt_mut();
+            rt.session_stopped_banner = false;
+            rt.last_user_prompt.clone()
         };
         ui.set_session_stopped_banner(false);
         if !prompt.is_empty() {
@@ -686,7 +877,7 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let weak = ui.as_weak();
     ui.on_dismiss_stopped_banner(move || {
         let Some(ui) = weak.upgrade() else { return };
-        app.borrow_mut().session_stopped_banner = false;
+        app.borrow_mut().active_rt_mut().session_stopped_banner = false;
         ui.set_session_stopped_banner(false);
     });
 }
@@ -699,12 +890,13 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let key = block_id.to_string();
         let next = {
             let mut state = app.borrow_mut();
-            let prev = state.block_feedback.get(&key).copied().unwrap_or(0);
+            let rt = state.active_rt_mut();
+            let prev = rt.block_feedback.get(&key).copied().unwrap_or(0);
             let chosen = if prev == vote { 0 } else { vote };
             if chosen == 0 {
-                state.block_feedback.remove(&key);
+                rt.block_feedback.remove(&key);
             } else {
-                state.block_feedback.insert(key, chosen);
+                rt.block_feedback.insert(key, chosen);
             }
             chosen
         };
@@ -727,7 +919,8 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let (can_acp_fork, summary) = {
             let state = app.borrow();
-            let excerpt: Vec<String> = state
+            let rt = state.active_rt();
+            let excerpt: Vec<String> = rt
                 .blocks
                 .iter()
                 .filter(|b| b.turn_id <= turn_id && matches!(b.kind, 0 | 3))
@@ -742,7 +935,7 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 .rev()
                 .collect();
             (
-                state.active_session_id.is_some() && state.engine.is_some(),
+                state.active_session_id().is_some() && rt.engine.is_some(),
                 excerpt.join("\n\n"),
             )
         };
@@ -766,13 +959,14 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let mut state = app.borrow_mut();
         let idx = index as usize;
-        if let Some((removed_prompt, _)) = state.turns.waiting.remove(idx) {
-            if let Some(bpos) = state
+        let rt = state.active_rt_mut();
+        if let Some((removed_prompt, _)) = rt.turns.waiting.remove(idx) {
+            if let Some(bpos) = rt
                 .blocks
                 .iter()
                 .rposition(|b| b.kind == 0 && (b.body == removed_prompt || b.body.contains(&removed_prompt)))
             {
-                state.blocks.remove(bpos);
+                rt.blocks.remove(bpos);
             }
         }
         refresh(&ui, &state);
@@ -786,9 +980,10 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let mut state = app.borrow_mut();
         let idx = index as usize;
-        if let Some(item) = state.turns.waiting.remove(idx) {
-            state.turns.waiting.push_front(item);
-            if let Some(engine) = state.engine.as_ref() {
+        let rt = state.active_rt_mut();
+        if let Some(item) = rt.turns.waiting.remove(idx) {
+            rt.turns.waiting.push_front(item);
+            if let Some(engine) = rt.engine.as_ref() {
                 engine.cancel();
             }
         }
@@ -826,11 +1021,12 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let target = id.to_string();
         {
             let mut state = app.borrow_mut();
+            let rt = state.active_rt_mut();
             if target.starts_with("grp_") {
-                if !state.expanded_tool_groups.remove(&target) {
-                    state.expanded_tool_groups.insert(target);
+                if !rt.expanded_tool_groups.remove(&target) {
+                    rt.expanded_tool_groups.insert(target);
                 }
-            } else if let Some(block) = state.blocks.iter_mut().find(|b| b.id == target) {
+            } else if let Some(block) = rt.blocks.iter_mut().find(|b| b.id == target) {
                 block.expanded = !block.expanded;
             }
         }
@@ -846,10 +1042,11 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let text = body.to_string();
         ui.set_composer(text.clone().into());
         let mut state = app.borrow_mut();
-        if let Some(pos) = state.blocks.iter().rposition(|b| b.kind == 0 && b.body == text) {
-            let turn = state.blocks[pos].turn_id;
-            if turn > 0 && state.current_turn_id == turn && !state.turns.active {
-                state.blocks.retain(|b| b.turn_id < turn);
+        let rt = state.active_rt_mut();
+        if let Some(pos) = rt.blocks.iter().rposition(|b| b.kind == 0 && b.body == text) {
+            let turn = rt.blocks[pos].turn_id;
+            if turn > 0 && rt.current_turn_id == turn && !rt.turns.active {
+                rt.blocks.retain(|b| b.turn_id < turn);
                 ui.set_status("Editing last prompt — modify and resend".into());
                 drop(state);
                 refresh(&ui, &app.borrow());
@@ -871,46 +1068,51 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         }
         let (prompt_restore, restored_files, ws) = {
             let mut state = app.borrow_mut();
-            if state.turns.active {
-                if let Some(engine) = state.engine.as_ref() {
-                    engine.cancel();
-                }
-                state.turns.failed();
-                state.turn_started_at = None;
-                state.active_working_id = None;
-            }
-            let ws = state.settings.workspace();
-            let restored_files = state.snapshots.revert_to_turn(&ws, turn_id);
-            let restored = state
-                .blocks
-                .iter()
-                .find(|b| b.kind == 0 && b.turn_id == turn_id)
-                .map(|b| b.body.clone())
-                .unwrap_or_default();
-            state.blocks.retain(|b| b.turn_id == 0 || b.turn_id < turn_id);
             state.work_seq += 1;
             let id = format!("rev_{}", state.work_seq);
-            let rev_msg = if restored_files > 0 {
-                format!("Reverted turn {turn_id} and restored {restored_files} file(s) from snapshots")
-            } else {
-                format!("Reverted transcript before turn {turn_id}")
+            let (restored, restored_files, ws) = {
+                let rt = state.active_rt_mut();
+                if rt.turns.active {
+                    if let Some(engine) = rt.engine.as_ref() {
+                        engine.cancel();
+                    }
+                    rt.turns.failed();
+                    rt.turn_started_at = None;
+                    rt.active_working_id = None;
+                }
+                let ws = rt.cwd.clone();
+                let restored_files = rt.snapshots.revert_to_turn(&ws, turn_id);
+                let restored = rt
+                    .blocks
+                    .iter()
+                    .find(|b| b.kind == 0 && b.turn_id == turn_id)
+                    .map(|b| b.body.clone())
+                    .unwrap_or_default();
+                rt.blocks.retain(|b| b.turn_id == 0 || b.turn_id < turn_id);
+                let rev_msg = if restored_files > 0 {
+                    format!("Reverted turn {turn_id} and restored {restored_files} file(s) from snapshots")
+                } else {
+                    format!("Reverted transcript before turn {turn_id}")
+                };
+                push_block_rt(
+                    rt,
+                    TranscriptBlock {
+                        id,
+                        kind: 7,
+                        title: String::new(),
+                        subtitle: String::new(),
+                        file_path: String::new(),
+                        body: rev_msg,
+                        expanded: false,
+                        running: false,
+                        failed: false,
+                        diff_added: 0,
+                        diff_removed: 0,
+                        turn_id: 0,
+                    },
+                );
+                (restored, restored_files, ws)
             };
-            push_block(
-                &mut state,
-                TranscriptBlock {
-                    id,
-                    kind: 7,
-                    title: String::new(),
-                    subtitle: String::new(),
-                    body: rev_msg,
-                    expanded: false,
-                    running: false,
-                    failed: false,
-                    diff_added: 0,
-                    diff_removed: 0,
-                    turn_id: 0,
-                },
-            );
             state.save_active_local_blocks();
             state.persist_sessions();
             (restored, restored_files, ws)
@@ -942,10 +1144,11 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         }
         {
             let mut state = app.borrow_mut();
-            if let Some(existing) = state.diff_comments.iter_mut().find(|(k, _)| k == &t) {
+            let rt = state.active_rt_mut();
+            if let Some(existing) = rt.diff_comments.iter_mut().find(|(k, _)| k == &t) {
                 existing.1 = c;
             } else {
-                state.diff_comments.push((t, c));
+                rt.diff_comments.push((t, c));
             }
         }
         ui.set_diff_comment_target("".into());
@@ -963,7 +1166,7 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let t = target.to_string();
         {
             let mut state = app.borrow_mut();
-            state.diff_comments.retain(|(k, _)| k != &t);
+            state.active_rt_mut().diff_comments.retain(|(k, _)| k != &t);
         }
         refresh(&ui, &app.borrow());
     });
@@ -976,8 +1179,9 @@ pub fn wire_composer(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         {
             let mut state = app.borrow_mut();
-            if !state.collapsed_turns.remove(&turn_id) {
-                state.collapsed_turns.insert(turn_id);
+            let rt = state.active_rt_mut();
+            if !rt.collapsed_turns.remove(&turn_id) {
+                rt.collapsed_turns.insert(turn_id);
             }
         }
         refresh(&ui, &app.borrow());
@@ -1042,6 +1246,23 @@ pub fn wire_mentions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 ui.set_composer("".into());
                 ui.invoke_compact_context();
             }
+            "undo" => {
+                ui.set_composer("".into());
+                let tid = app.borrow().active_rt().current_turn_id;
+                if tid > 0 {
+                    ui.invoke_revert_turn(tid);
+                } else {
+                    show_notice(&ui, "Nothing to undo in this chat yet.", false);
+                }
+            }
+            "redo" => {
+                ui.set_composer("".into());
+                show_notice(
+                    &ui,
+                    "Edit the restored prompt in the composer and press Enter to re-run or branch.",
+                    false,
+                );
+            }
             _ => ui.set_composer(format!("/{name} ").into()),
         }
     });
@@ -1064,8 +1285,9 @@ pub fn wire_mentions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         {
             let mut state = app.borrow_mut();
             let full = state.settings.workspace().join(&rel_str);
-            if !state.attachments.contains(&full) {
-                state.attachments.push(full);
+            let rt = state.active_rt_mut();
+            if !rt.attachments.contains(&full) {
+                rt.attachments.push(full);
             }
         }
         refresh(&ui, &app.borrow());
@@ -1093,7 +1315,10 @@ pub fn wire_mentions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     ui.on_remove_attachment(move |path| {
         let Some(ui) = weak.upgrade() else { return };
         let target = PathBuf::from(path.to_string());
-        app.borrow_mut().attachments.retain(|p| p != &target);
+        app.borrow_mut()
+            .active_rt_mut()
+            .attachments
+            .retain(|p| p != &target);
         refresh(&ui, &app.borrow());
     });
 }
@@ -1134,6 +1359,9 @@ pub fn wire_model(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let weak = ui.as_weak();
     ui.on_model_query_changed(move |q| {
         let Some(ui) = weak.upgrade() else { return };
+        if ui.get_model_query() != q {
+            ui.set_model_query(q.clone());
+        }
         let mut state = app.borrow_mut();
         state.model_query = q.to_string();
         ui.set_models(ModelRc::new(VecModel::from(filtered_models(&state))));
@@ -1146,7 +1374,8 @@ pub fn wire_model(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     ui.on_toggle_free_only(move || {
         let Some(ui) = weak.upgrade() else { return };
         let mut state = app.borrow_mut();
-        state.free_only = ui.get_free_only();
+        state.free_only = !state.free_only;
+        ui.set_free_only(state.free_only);
         ui.set_models(ModelRc::new(VecModel::from(filtered_models(&state))));
     });
 }
@@ -1158,11 +1387,14 @@ pub fn wire_model(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let value = val.to_string();
         let mut state = app.borrow_mut();
-        state.config.current_model = value.clone();
         state.settings.model = value.clone();
         state.persist_settings();
-        if let Some(engine) = state.engine.as_ref() {
-            engine.set_config("model", value);
+        {
+            let rt = state.active_rt_mut();
+            rt.config.current_model = value.clone();
+            if let Some(engine) = rt.engine.as_ref() {
+                engine.set_config("model", value);
+            }
         }
         sync_config_to_ui(&ui, &state);
         ui.set_status("Model updated".into());
@@ -1176,9 +1408,14 @@ pub fn wire_model(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let value = val.to_string();
         let mut state = app.borrow_mut();
-        state.config.current_effort = value.clone();
-        if let Some(engine) = state.engine.as_ref() {
-            engine.set_config("effort", value);
+        state.settings.effort = value.clone();
+        state.persist_settings();
+        {
+            let rt = state.active_rt_mut();
+            rt.config.current_effort = value.clone();
+            if let Some(engine) = rt.engine.as_ref() {
+                engine.set_config("effort", value);
+            }
         }
         sync_config_to_ui(&ui, &state);
     });
@@ -1191,9 +1428,12 @@ pub fn wire_model(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let value = val.to_string();
         let mut state = app.borrow_mut();
-        state.config.current_mode = value.clone();
-        if let Some(engine) = state.engine.as_ref() {
-            engine.set_config("mode", value.clone());
+        {
+            let rt = state.active_rt_mut();
+            rt.config.current_mode = value.clone();
+            if let Some(engine) = rt.engine.as_ref() {
+                engine.set_config("mode", value.clone());
+            }
         }
         sync_config_to_ui(&ui, &state);
         ui.set_status(format!("Mode · {value}").into());
@@ -1229,12 +1469,35 @@ pub fn wire_model(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let root = app.borrow().settings.workspace();
         match core::workspace::git_checkout(&root, branch.as_str()) {
             Ok(b) => {
+                app.borrow_mut().branch = b.clone();
                 sync_workspace_views(&ui, &app.borrow());
                 spawn_changes_refresh(app.borrow().bg_tx.clone(), root);
                 ui.set_status(format!("Checked out branch {b}").into());
             }
             Err(err) => {
                 show_notice(&ui, &err, true);
+            }
+        }
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_checkout_new_branch(move |branch| {
+        let Some(ui) = weak.upgrade() else { return };
+        let root = app.borrow().settings.workspace();
+        match core::workspace::git_checkout_new_branch(&root, branch.as_str()) {
+            Ok(b) => {
+                app.borrow_mut().branch = b.clone();
+                sync_workspace_views(&ui, &app.borrow());
+                spawn_changes_refresh(app.borrow().bg_tx.clone(), root);
+                ui.set_status(format!("Created & switched to branch {b}").into());
+                ui.set_settings_feedback(format!("Switched to new branch {b}").into());
+            }
+            Err(err) => {
+                show_notice(&ui, &err, true);
+                ui.set_settings_feedback(err.into());
             }
         }
     });
@@ -1255,7 +1518,7 @@ pub fn wire_model(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             .err();
         ui.set_auto_compact(enabled);
         let feedback = match sync_err {
-            Some(err) => format!("Local setting saved, but opencode.jsonc was not updated: {err}"),
+            Some(err) => format!("Local setting saved, but engine config was not updated: {err}"),
             None if enabled => {
                 format!("Early auto-compaction enabled (triggers at {threshold}%)")
             }
@@ -1284,9 +1547,9 @@ pub fn wire_model(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         ui.set_auto_compact(true);
         ui.set_auto_compact_threshold(clamped as i32);
         let feedback = match sync_err {
-            Some(err) => format!("Local setting saved, but opencode.jsonc was not updated: {err}"),
+            Some(err) => format!("Local setting saved, but engine config was not updated: {err}"),
             None => format!(
-                "Auto-compact threshold set to {clamped}% (OpenCode buffer {}%)",
+                "Auto-compact threshold set to {clamped}% (buffer {}%)",
                 100 - clamped
             ),
         };
@@ -1380,6 +1643,9 @@ pub fn wire_files(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let weak = ui.as_weak();
     ui.on_file_filter_changed(move |filter| {
         let Some(ui) = weak.upgrade() else { return };
+        if ui.get_file_filter() != filter {
+            ui.set_file_filter(filter.clone());
+        }
         let mut state = app.borrow_mut();
         state.file_filter = filter.to_string();
         let query = state.file_filter.trim().to_string();
@@ -1428,8 +1694,9 @@ pub fn wire_files(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             let mut state = app.borrow_mut();
             if !state.selected_file_path.is_empty() {
                 let p = state.settings.workspace().join(&state.selected_file_path);
-                if !state.attachments.contains(&p) {
-                    state.attachments.push(p);
+                let rt = state.active_rt_mut();
+                if !rt.attachments.contains(&p) {
+                    rt.attachments.push(p);
                 }
             }
         }
@@ -1470,10 +1737,12 @@ pub fn wire_files(ui: &AppWindow, app: &Rc<RefCell<App>>) {
 }
 
 {
+    let app = app.clone();
     let weak = ui.as_weak();
     ui.on_open_external(move |url| {
         let Some(ui) = weak.upgrade() else { return };
-        match core::workspace::open_external_target(url.as_str()) {
+        let root = app.borrow().settings.workspace();
+        match core::workspace::open_workspace_preview_target(&root, url.as_str()) {
             Ok(()) => {}
             Err(err) => show_notice(&ui, &err, true),
         }
@@ -1501,7 +1770,7 @@ pub fn wire_files(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             state.shell_hist_idx = state.shell_history.len();
             state.work_seq += 1;
             let id = format!("sh_{}", state.work_seq);
-            state.terminal_entries.push(TerminalEntry {
+            state.active_rt_mut().terminal_entries.push(TerminalEntry {
                 id: id.clone(),
                 command: command.clone(),
                 output: String::new(),
@@ -1586,7 +1855,7 @@ pub fn wire_files(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     let weak = ui.as_weak();
     ui.on_clear_terminal(move || {
         let Some(ui) = weak.upgrade() else { return };
-        app.borrow_mut().terminal_entries.clear();
+        app.borrow_mut().active_rt_mut().terminal_entries.clear();
         refresh(&ui, &app.borrow());
     });
 }
@@ -1601,9 +1870,197 @@ pub fn wire_files(ui: &AppWindow, app: &Rc<RefCell<App>>) {
 
 {
     let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_pty_input(move |line| {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut state = app.borrow_mut();
+        ensure_pty_started(&mut state, &ui);
+        if let Some(pty) = state.pty_session.as_ref() {
+            if let Err(err) = core::pty::send_line(pty, line.as_str()) {
+                show_notice(&ui, &format!("Shell write failed: {err}"), true);
+            }
+        }
+        refresh(&ui, &state);
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_pty_ctrl_c(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let state = app.borrow();
+        if let Some(pty) = state.pty_session.as_ref() {
+            let _ = core::pty::send_interrupt(pty);
+            ui.set_status("Sent Ctrl+C to terminal".into());
+        }
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_pty_restart(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut state = app.borrow_mut();
+        restart_pty(&mut state, &ui);
+        ui.set_status("Restarted terminal session".into());
+        refresh(&ui, &state);
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_pty_clear(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let mut state = app.borrow_mut();
+        state.pty_output.clear();
+        drop(state);
+        ui.set_pty_output("".into());
+        refresh(&ui, &app.borrow());
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_pty_quote(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let snippet = {
+            let state = app.borrow();
+            let raw = if !state.pty_output.trim().is_empty() {
+                state.pty_output.clone()
+            } else {
+                state
+                    .active_rt()
+                    .terminal_entries
+                    .last()
+                    .map(|e| format!("$ {}\n{}", e.command, e.output))
+                    .unwrap_or_default()
+            };
+            let lines: Vec<&str> = raw.lines().filter(|l| !l.trim().is_empty()).collect();
+            let start = lines.len().saturating_sub(24);
+            lines[start..].join("\n")
+        };
+        if snippet.trim().is_empty() {
+            show_notice(&ui, "No terminal output to quote yet.", false);
+            return;
+        }
+        let existing = ui.get_composer().to_string();
+        let next = if existing.trim().is_empty() {
+            format!("Terminal output:\n```\n{snippet}\n```\n")
+        } else {
+            format!("{}\n\n```\n{snippet}\n```\n", existing.trim_end())
+        };
+        ui.set_composer(next.into());
+        ui.set_status("Quoted terminal output to composer".into());
+    });
+}
+
+{
+    let app = app.clone();
     ui.on_refresh_changes(move || {
         let state = app.borrow();
         spawn_changes_refresh(state.bg_tx.clone(), state.settings.workspace());
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_changes_filter_changed(move |filter| {
+        let Some(ui) = weak.upgrade() else { return };
+        if ui.get_changes_filter() != filter {
+            ui.set_changes_filter(filter.clone());
+        }
+        let items_snapshot = {
+            let mut state = app.borrow_mut();
+            state.changes_filter = filter.to_string();
+            state.changed_files.clone()
+        };
+        apply_changes_to_ui(&ui, &mut app.borrow_mut(), items_snapshot);
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_stage_file(move |path, stage| {
+        let Some(ui) = weak.upgrade() else { return };
+        let (root, tx) = {
+            let state = app.borrow();
+            (state.settings.workspace(), state.bg_tx.clone())
+        };
+        match core::workspace::git_stage_file(&root, path.as_str(), stage) {
+            Ok(()) => {
+                spawn_changes_refresh(tx, root);
+                ui.set_status(
+                    format!(
+                        "{} {}",
+                        if stage { "Staged" } else { "Unstaged" },
+                        path.as_str()
+                    )
+                    .into(),
+                );
+            }
+            Err(err) => show_notice(&ui, &err, true),
+        }
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_discard_file(move |path| {
+        let Some(ui) = weak.upgrade() else { return };
+        let (root, tx) = {
+            let state = app.borrow();
+            (state.settings.workspace(), state.bg_tx.clone())
+        };
+        match core::workspace::git_discard_file(&root, path.as_str()) {
+            Ok(()) => {
+                spawn_changes_refresh(tx, root);
+                ui.set_status(format!("Discarded changes in {}", path.as_str()).into());
+            }
+            Err(err) => show_notice(&ui, &err, true),
+        }
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_commit_staged(move |msg| {
+        let Some(ui) = weak.upgrade() else { return };
+        let (root, tx) = {
+            let state = app.borrow();
+            (state.settings.workspace(), state.bg_tx.clone())
+        };
+        match core::workspace::git_commit_staged(&root, msg.as_str()) {
+            Ok(out) => {
+                spawn_changes_refresh(tx.clone(), root.clone());
+                spawn_git_refresh(tx, root);
+                ui.set_status(format!("Committed: {out}").into());
+                show_notice(&ui, &format!("Committed: {out}"), false);
+            }
+            Err(err) => show_notice(&ui, &err, true),
+        }
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_toggle_diff_split_view(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let next = {
+            let mut state = app.borrow_mut();
+            state.settings.diff_split_view = !state.settings.diff_split_view;
+            state.persist_settings();
+            state.settings.diff_split_view
+        };
+        ui.set_diff_split_view(next);
     });
 }
 
@@ -1615,16 +2072,19 @@ pub fn wire_files(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let key = path.to_string();
         let (items_snapshot, expanded_now, diff) = {
             let mut state = app.borrow_mut();
-            if !state.expanded_diff_files.remove(&key) {
-                state.expanded_diff_files.insert(key.clone());
-            }
+            let expanded_now = {
+                let rt = state.active_rt_mut();
+                if !rt.expanded_diff_files.remove(&key) {
+                    rt.expanded_diff_files.insert(key.clone());
+                }
+                rt.expanded_diff_files.contains(&key)
+            };
             let diff = state
                 .changed_files
                 .iter()
                 .find(|c| c.path == key)
                 .map(|c| c.diff.clone())
                 .unwrap_or_default();
-            let expanded_now = state.expanded_diff_files.contains(&key);
             state.selected_diff_path = key.clone();
             state.selected_diff_text = diff.clone();
             (state.changed_files.clone(), expanded_now, diff)
@@ -1669,15 +2129,12 @@ pub fn wire_settings(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let pal = val.to_string();
         let mut state = app.borrow_mut();
-        if pal == "freebuff-light" {
+        if pal == "wiggle-light" {
             state.settings.theme = "light".to_string();
-            state.settings.ui_palette = "freebuff".to_string();
-        } else if matches!(pal.as_str(), "catppuccin-latte" | "solarized-light") {
-            state.settings.theme = "light".to_string();
-            state.settings.ui_palette = pal.clone();
+            state.settings.ui_palette = "wiggle-light".to_string();
         } else {
             state.settings.theme = "graphite".to_string();
-            state.settings.ui_palette = pal;
+            state.settings.ui_palette = "wiggle".to_string();
         }
         state.persist_settings();
         core::palette::apply(&ui, &state.settings);
@@ -1692,19 +2149,7 @@ pub fn wire_settings(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let Some(ui) = weak.upgrade() else { return };
         let mut state = app.borrow_mut();
         state.settings.theme = if light { "light" } else { "graphite" }.to_string();
-        if light {
-            if !matches!(
-                state.settings.ui_palette.as_str(),
-                "freebuff" | "catppuccin-latte" | "solarized-light"
-            ) {
-                state.settings.ui_palette = "freebuff".to_string();
-            }
-        } else if matches!(
-            state.settings.ui_palette.as_str(),
-            "catppuccin-latte" | "solarized-light" | "freebuff-light"
-        ) {
-            state.settings.ui_palette = "freebuff".to_string();
-        }
+        state.settings.ui_palette = if light { "wiggle-light" } else { "wiggle" }.to_string();
         state.persist_settings();
         core::palette::apply(&ui, &state.settings);
         sync_appearance_to_ui(&ui, &state.settings);
@@ -1837,29 +2282,50 @@ ui.on_launch_auth_login(|| {
 }
 
 {
+    let app = app.clone();
     let weak = ui.as_weak();
     ui.on_search_settings(move |query| {
         let Some(ui) = weak.upgrade() else { return };
+        if ui.get_settings_query() != query {
+            ui.set_settings_query(query.clone());
+        }
+        app.borrow_mut().settings_query = query.to_string();
         let q = query.trim().to_ascii_lowercase();
         if q.is_empty() {
             return;
         }
-        let sec = if q.contains("theme") || q.contains("appear") || q.contains("dark") || q.contains("light") || q.contains("palette") || q.contains("contrast") || q.contains("font") {
-            1
-        } else if q.contains("key") || q.contains("api") || q.contains("provider") || q.contains("auth") || q.contains("oauth") {
-            2
-        } else if q.contains("mcp") || q.contains("server") || q.contains("stdio") || q.contains("tool") {
-            3
+        let sec = if q.contains("notif") || q.contains("bell") || q.contains("sound") || q.contains("alert") {
+            Some(1)
+        } else if q.contains("account") || q.contains("email") || q.contains("github") || q.contains("discord") || q.contains("profile") || q.contains("sign") {
+            Some(2)
+        } else if q.contains("theme") || q.contains("appear") || q.contains("dark") || q.contains("light") || q.contains("palette") || q.contains("contrast") || q.contains("font") || q.contains("porcelain") || q.contains("matte") {
+            Some(3)
+        } else if q.contains("usage") || q.contains("limit") || q.contains("quota") || q.contains("token") || q.contains("streak") || q.contains("daily") || q.contains("hours") {
+            Some(4)
+        } else if q.contains("bill") || q.contains("plan") || q.contains("sub") || q.contains("price") || q.contains("pro") || q.contains("free") || q.contains("upgrade") || q.contains("card") {
+            Some(5)
+        } else if q.contains("key") || q.contains("api") && q.contains("provider") || q.contains("provider") || q.contains("auth") || q.contains("oauth") || q.contains("openai") || q.contains("anthropic") {
+            Some(6)
+        } else if q.contains("mcp") || q.contains("server") || q.contains("stdio") || q.contains("tool") || q.contains("dev") || q.contains("api") {
+            Some(7)
+        } else if q.contains("project") || q.contains("repo") || q.contains("git") || q.contains("branch") || q.contains("worktree") || q.contains("workspace") || q.contains("folder") || q.contains("suggest") || q.contains("mission") || q.contains("compact") || q.contains("wiggle.md") || q.contains("agents.md") {
+            Some(8)
         } else if q.contains("skill") {
-            4
-        } else if q.contains("usage") || q.contains("limit") || q.contains("quota") || q.contains("token") || q.contains("streak") {
-            5
+            Some(9)
         } else if q.contains("short") || q.contains("keybind") || q.contains("engine") || q.contains("acp") || q.contains("restart") {
-            6
+            Some(10)
+        } else if q.contains("app") || q.contains("download") || q.contains("desktop") || q.contains("update") || q.contains("version") || q.contains("stderr") || q.contains("log") {
+            Some(11)
+        } else if q.contains("archiv") || q.contains("restore") || q.contains("trash") || q.contains("deleted") {
+            Some(12)
+        } else if q.contains("general") || q.contains("default") || q.contains("threshold") {
+            Some(0)
         } else {
-            0
+            None
         };
-        ui.set_settings_section(sec);
+        if let Some(target_sec) = sec {
+            ui.set_settings_section(target_sec);
+        }
     });
 }
 
@@ -1868,6 +2334,26 @@ ui.on_launch_auth_login(|| {
     ui.on_refresh_mcp(move || {
         let state = app.borrow();
         spawn_env_info_refresh(state.bg_tx.clone(), state.settings.workspace());
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_configure_ai_browser_mcp(move |kind| {
+        let Some(ui) = weak.upgrade() else { return };
+        match core::opencode_info::configure_ai_browser_mcp(kind.as_str()) {
+            Ok(msg) => {
+                ui.set_settings_feedback(msg.clone().into());
+                ui.set_status(format!("{msg} · restart engine to activate").into());
+                let state = app.borrow();
+                spawn_env_info_refresh(state.bg_tx.clone(), state.settings.workspace());
+            }
+            Err(err) => {
+                ui.set_settings_feedback(err.clone().into());
+                show_notice(&ui, &err, true);
+            }
+        }
     });
 }
 
@@ -1895,21 +2381,167 @@ ui.on_launch_auth_login(|| {
     let weak = ui.as_weak();
     ui.on_restart_engine(move || {
         let Some(ui) = weak.upgrade() else { return };
-        let (ws, model) = {
+        let ws = {
             let mut state = app.borrow_mut();
-            state.engine = None;
-            state.turns.failed();
-            state.turn_started_at = None;
-            state.active_working_id = None;
-            state.permissions.clear();
-            (state.settings.workspace(), engine_model(&state.settings))
+            let model = engine_model(&state.settings);
+            let rt = state.active_rt_mut();
+            let ws = rt.cwd.clone();
+            let sid = rt.remote_session_id().map(|s| s.to_string());
+            rt.engine = None;
+            rt.turns.failed();
+            rt.turn_started_at = None;
+            rt.active_working_id = None;
+            rt.permissions.clear();
+            rt.last_error.clear();
+            let init = if let Some(session_id) = sid {
+                rt.replaying = true;
+                engine::worker::InitialSession::Load {
+                    session_id,
+                    workspace: ws.clone(),
+                    model,
+                }
+            } else {
+                engine::worker::InitialSession::New {
+                    workspace: ws.clone(),
+                    model,
+                }
+            };
+            rt.engine = Some(engine::worker::EngineWorker::start_with(init));
+            rt.engine_info_label = "Wiggle ACP".to_string();
+            ws
         };
-        let worker = engine::worker::EngineWorker::start(ws.clone(), model);
-        app.borrow_mut().engine = Some(worker);
-        ui.set_status("Restarting OpenCode ACP…".into());
-        ui.set_settings_feedback("OpenCode ACP worker restarted.".into());
+        ui.set_status("Restarting active engine…".into());
+        ui.set_settings_feedback("Restarted engine worker for the active chat.".into());
         spawn_env_info_refresh(app.borrow().bg_tx.clone(), ws);
         refresh(&ui, &app.borrow());
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_set_turn_completion_badge(move |enabled| {
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let mut state = app.borrow_mut();
+            state.settings.notifications_badge = enabled;
+            state.persist_settings();
+        }
+        ui.set_turn_completion_badge(enabled);
+        ui.set_settings_feedback(
+            if enabled {
+                "Turn completion badge & notification logging enabled"
+            } else {
+                "Turn completion notifications muted"
+            }
+            .into(),
+        );
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_set_desktop_notifications(move |enabled| {
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let mut state = app.borrow_mut();
+            state.settings.desktop_notifications = enabled;
+            state.persist_settings();
+        }
+        ui.set_desktop_notifications(enabled);
+        ui.set_settings_feedback(
+            if enabled {
+                "Desktop failure & approval alerts enabled"
+            } else {
+                "Desktop alerts disabled"
+            }
+            .into(),
+        );
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_clear_notifications(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        app.borrow_mut().notifications.clear();
+        refresh(&ui, &app.borrow());
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_mark_notifications_read(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        {
+            let mut state = app.borrow_mut();
+            for n in &mut state.notifications {
+                n.unread = false;
+            }
+        }
+        refresh(&ui, &app.borrow());
+    });
+}
+
+{
+    let weak = ui.as_weak();
+    ui.on_set_new_mcp_transport(move |transport| {
+        if let Some(ui) = weak.upgrade() {
+            ui.set_new_mcp_transport(transport);
+        }
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_save_repo_instructions(move |filename, content| {
+        let Some(ui) = weak.upgrade() else { return };
+        let fname = if filename.trim().is_empty() {
+            "WIGGLE.md".to_string()
+        } else {
+            filename.trim().to_string()
+        };
+        let ws = app.borrow().settings.workspace();
+        match core::workspace::write_repo_instructions(&ws, &fname, content.as_str()) {
+            Ok(()) => {
+                {
+                    let mut state = app.borrow_mut();
+                    state.repo_instructions_file = fname.clone();
+                    state.repo_instructions_text = content.to_string();
+                }
+                ui.set_repo_instructions_file(fname.clone().into());
+                ui.set_repo_instructions_preview(content);
+                ui.set_settings_feedback(format!("Saved {fname} in workspace").into());
+                ui.set_status(format!("Saved {fname}").into());
+            }
+            Err(err) => {
+                ui.set_settings_feedback(err.clone().into());
+                show_notice(&ui, &err, true);
+            }
+        }
+    });
+}
+
+{
+    let app = app.clone();
+    ui.on_open_app_folder(move |kind| {
+        let target = match kind.as_str() {
+            "config" => core::settings::config_dir(),
+            "engine" => engine::acp::engine_binary()
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| app.borrow().settings.workspace()),
+            "engine-config" | "opencode" => std::env::var_os("USERPROFILE")
+                .map(PathBuf::from)
+                .map(|h| h.join(".config").join("opencode"))
+                .unwrap_or_else(core::settings::config_dir),
+            _ => app.borrow().settings.workspace(),
+        };
+        core::workspace::open_in_explorer(&target);
     });
 }
 }
@@ -1951,7 +2583,10 @@ pub fn wire_permissions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
         let opt = option_id.to_string();
         {
             let mut state = app.borrow_mut();
-            let Some(pending) = state.permissions.pop_front() else {
+            state.work_seq += 1;
+            let id = format!("perm_{}", state.work_seq);
+            let rt = state.active_rt_mut();
+            let Some(pending) = rt.permissions.pop_front() else {
                 return;
             };
             let label = pending
@@ -1960,20 +2595,63 @@ pub fn wire_permissions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
                 .find(|o| o.option_id == opt)
                 .map(|o| o.label.clone())
                 .unwrap_or_else(|| opt.clone());
-            if let Some(engine) = state.engine.as_ref() {
+            if let Some(engine) = rt.engine.as_ref() {
                 engine.answer_permission_option(pending.request_id, opt);
             }
-            state.work_seq += 1;
-            let id = format!("perm_{}", state.work_seq);
-            let tid = state.current_turn_id;
-            push_block(
-                &mut state,
+            let tid = rt.current_turn_id;
+            push_block_rt(
+                rt,
                 TranscriptBlock {
                     id,
                     kind: 7,
                     title: String::new(),
                     subtitle: String::new(),
+                    file_path: String::new(),
                     body: format!("Answered ({}): {label}", pending.title),
+                    expanded: false,
+                    running: false,
+                    failed: false,
+                    diff_added: 0,
+                    diff_removed: 0,
+                    turn_id: tid,
+                },
+            );
+        }
+        ui.set_status("Working…".into());
+        refresh(&ui, &app.borrow());
+    });
+}
+
+{
+    let app = app.clone();
+    let weak = ui.as_weak();
+    ui.on_answer_permission_text(move |answer| {
+        let Some(ui) = weak.upgrade() else { return };
+        let trimmed = answer.trim().to_string();
+        if trimmed.is_empty() {
+            return;
+        }
+        {
+            let mut state = app.borrow_mut();
+            state.work_seq += 1;
+            let id = format!("perm_{}", state.work_seq);
+            let rt = state.active_rt_mut();
+            let Some(pending) = rt.permissions.pop_front() else {
+                return;
+            };
+            if let Some(engine) = rt.engine.as_ref() {
+                engine.answer_permission_text(pending.request_id, trimmed.clone());
+            }
+            let tid = rt.current_turn_id;
+            push_block_rt(
+                rt,
+                TranscriptBlock {
+                    id,
+                    kind: 7,
+                    title: String::new(),
+                    subtitle: String::new(),
+                    file_path: String::new(),
+                    body: format!("Answered ({}): {trimmed}", pending.title),
                     expanded: false,
                     running: false,
                     failed: false,

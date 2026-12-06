@@ -3,9 +3,10 @@ import {
     SkillRow, TerminalEntryRow, Theme, TreeNode
 } from "theme.slint";
 import {
-    ActivityGlyph, BranchGlyph, CheckGlyph, CopyGlyph, ExternalGlyph,
-    FileGlyph, FolderGlyph, FolderPlusGlyph, MonitorGlyph, PlusGlyph,
-    RefreshGlyph, SearchGlyph, TerminalGlyph, WarningGlyph, XGlyph
+    ActivityGlyph, ArrowUpGlyph, BranchGlyph, CheckGlyph, ChevronDownGlyph,
+    ChevronRightGlyph, CopyGlyph, ExternalGlyph, FileGlyph, FolderGlyph,
+    MonitorGlyph, PlusGlyph, RefreshGlyph, SearchGlyph, TerminalGlyph,
+    WarningGlyph, XGlyph
 } from "icons.slint";
 import { ColorDiffList, FbButton } from "components.slint";
 import { ScrollView } from "std-widgets.slint";
@@ -15,7 +16,7 @@ component SectionCard inherits Rectangle {
     in property <bool> clickable: false;
     callback clicked();
 
-    border-radius: 10px;
+    border-radius: 12px;
     background: root.clickable && touch.has-hover ? Theme.raised : Theme.surface;
     border-width: 1px;
     border-color: root.clickable && touch.has-hover ? Theme.line-strong : Theme.line;
@@ -35,8 +36,8 @@ component TreeRow inherits Rectangle {
     callback pick();
 
     height: 28px;
-    border-radius: 6px;
-    background: root.active ? Theme.surface-2 : (touch.has-hover ? Theme.raised : transparent);
+    border-radius: 8px;
+    background: root.active ? Theme.selected-row : (touch.has-hover ? Theme.raised : transparent);
 
     HorizontalLayout {
         padding-left: 8px;
@@ -84,12 +85,12 @@ component TreeRow inherits Rectangle {
 }
 
 export component RightPanel inherits Rectangle {
-    in-out property <int> right-tab: 0; // 0 Overview, 1 Files, 2 Terminal, 3 Changes, 4 Usage, 5 Commands & Skills
+    in-out property <int> right-tab: 3; // 0 Overview, 1 Files, 2 Terminal, 3 Changes, 4 Usage, 5 Commands & Skills
     in property <string> workspace: "workspace";
     in property <string> workspace-full: "";
     in property <string> branch: "main";
     in property <string> status: "Ready";
-    in property <string> engine-info: "OpenCode ACP";
+    in property <string> engine-info: "Wiggle ACP";
     in property <string> model-label: "";
     in property <string> mode-id: "build";
     in property <string> effort-label: "Default";
@@ -108,6 +109,7 @@ export component RightPanel inherits Rectangle {
 
     // Changes props
     in property <[ChangedFileRow]> changed-files;
+    in-out property <string> changes-filter: "";
     in property <int> total-adds: 0;
     in property <int> total-dels: 0;
     in property <int> finished-runs: 0;
@@ -141,6 +143,7 @@ export component RightPanel inherits Rectangle {
     callback open-dir-entry(string, bool);
     callback navigate-dir-up();
     callback file-filter-changed(string);
+    callback changes-filter-changed(string);
     callback create-file(string);
     callback attach-preview-file();
     callback close-file-preview();
@@ -165,127 +168,62 @@ export component RightPanel inherits Rectangle {
 
     background: Theme.panel;
 
-    Rectangle {
-        x: 0px;
-        y: 0px;
-        width: 1px;
-        height: parent.height;
-        background: Theme.line;
-    }
-
     VerticalLayout {
-        padding-left: 1px;
         spacing: 0px;
 
-        // ============================================================ Tab 0: Overview (Freebuff Inspector Cards)
+        // ============================================================ Tab 0: Overview (Clean Flat Explorer Strip)
         if root.right-tab == 0 : ScrollView {
             vertical-stretch: 1;
             VerticalLayout {
                 alignment: start;
                 padding: 14px;
-                spacing: 8px;
+                spacing: 10px;
 
-                // Environment Card
-                Text {
-                    text: "Environment";
-                    color: Theme.text-2;
-                    font-size: Theme.font-base;
-                    font-weight: 500;
+                // Environment strip (flat, crisp hairlines, no nested bordered box cards)
+                Text { text: "Environment"; color: Theme.text-3; font-size: Theme.font-sm; font-weight: 500; }
+
+                HorizontalLayout {
+                    height: 26px;
+                    spacing: 9px;
+                    MonitorGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
+                    Text { text: "This computer"; color: Theme.text; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
+                    Text { text: root.is-busy ? "Running" : "Ready"; color: root.is-busy ? Theme.warn : Theme.text-3; font-size: Theme.font-sm; vertical-alignment: center; }
                 }
-                SectionCard {
-                    height: env-col.preferred-height + 20px;
-                    env-col := VerticalLayout {
-                        x: 0px; y: 10px;
-                        width: parent.width;
-                        padding-left: 12px;
-                        padding-right: 12px;
+
+                Rectangle {
+                    height: 28px;
+                    border-radius: 7px;
+                    background: env-ws-t.has-hover ? Theme.raised : transparent;
+                    env-ws-t := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.switch-tab(1); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 2px;
+                        padding-right: 4px;
                         spacing: 9px;
-
-                        HorizontalLayout {
-                            spacing: 9px;
-                            MonitorGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
-                            Text {
-                                text: "This computer";
-                                color: Theme.text;
-                                font-size: Theme.font-md;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                            }
-                            Text {
-                                text: root.is-busy ? "Running" : "Ready";
-                                color: root.is-busy ? Theme.warn : Theme.text-3;
-                                font-size: Theme.font-sm;
-                                vertical-alignment: center;
-                            }
-                        }
-
-                        Rectangle { height: 1px; background: Theme.line; }
-
-                        Rectangle {
-                            height: 24px;
-                            border-radius: 5px;
-                            background: env-ws-t.has-hover ? Theme.raised : transparent;
-                            env-ws-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.switch-tab(1); }
-                            }
-                            HorizontalLayout {
-                                padding-left: 2px;
-                                padding-right: 4px;
-                                spacing: 9px;
-                                FolderGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
-                                Text {
-                                    text: root.workspace;
-                                    color: Theme.text;
-                                    font-size: Theme.font-md;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                    horizontal-stretch: 1;
-                                }
-                                Text {
-                                    text: "Files →";
-                                    color: Theme.text-3;
-                                    font-size: Theme.font-sm;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-
-                        if root.branch != "" : Rectangle { height: 1px; background: Theme.line; }
-
-                        if root.branch != "" : HorizontalLayout {
-                            spacing: 9px;
-                            BranchGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
-                            Text {
-                                text: root.branch;
-                                color: Theme.text;
-                                font-size: Theme.font-md;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                                overflow: elide;
-                            }
-                        }
+                        FolderGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
+                        Text { text: root.workspace; color: Theme.text; font-size: Theme.font-base; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        Text { text: "Files"; color: Theme.text-3; font-size: Theme.font-sm; vertical-alignment: center; }
+                        ChevronRightGlyph { ink: Theme.text-3; box: 11px; y: (parent.height - self.height) / 2; }
                     }
                 }
 
-                // Context Progress Section
-                Rectangle { height: 4px; }
+                if root.branch != "" : HorizontalLayout {
+                    height: 24px;
+                    spacing: 9px;
+                    BranchGlyph { ink: Theme.accent; box: 14px; y: (parent.height - self.height) / 2; }
+                    Text { text: root.branch; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                }
+
+                Rectangle { height: 1px; background: Theme.line; }
+
+                // Context Usage Strip
                 HorizontalLayout {
                     height: 20px;
-                    Text {
-                        text: "Context";
-                        color: Theme.text-2;
-                        font-size: Theme.font-base;
-                        vertical-alignment: center;
-                    }
+                    Text { text: "Context"; color: Theme.text-3; font-size: Theme.font-sm; font-weight: 500; vertical-alignment: center; }
                     Rectangle { horizontal-stretch: 1; }
-                    Text {
-                        text: root.context-percent + "%";
-                        color: Theme.text-2;
-                        font-size: Theme.font-base;
-                        font-weight: 500;
-                        vertical-alignment: center;
-                    }
+                    Text { text: root.context-percent + "%"; color: Theme.text-2; font-size: Theme.font-base; font-weight: 500; vertical-alignment: center; }
                 }
                 Rectangle {
                     height: 5px;
@@ -296,242 +234,140 @@ export component RightPanel inherits Rectangle {
                         width: max(root.context-percent > 0 ? 6px : 0px, parent.width * min(100, max(0, root.context-percent)) / 100);
                         height: parent.height;
                         border-radius: 3px;
-                        background: root.context-percent >= 85 ? Theme.danger : Theme.text;
+                        background: root.context-percent >= 85 ? Theme.danger : Theme.accent;
                     }
                 }
+                HorizontalLayout {
+                    height: 26px;
+                    spacing: 8px;
+                    Text {
+                        text: root.context-summary;
+                        color: Theme.text-3;
+                        font-size: Theme.font-sm;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    FbButton {
+                        label: "Compact";
+                        height: 24px;
+                        y: (parent.height - self.height) / 2;
+                        clicked => { root.compact-context(); }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.line; }
+
+                // Review Strip
+                HorizontalLayout {
+                    height: 28px;
+                    spacing: 8px;
+                    Rectangle {
+                        width: 18px;
+                        height: 18px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 5px;
+                        background: root.changed-files.length > 0 ? Theme.warn : Theme.brand-soft;
+
+                        if root.changed-files.length == 0 : CheckGlyph {
+                            ink: Theme.on-accent;
+                            box: 12px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                        if root.changed-files.length > 0 : WarningGlyph {
+                            ink: Theme.on-warn;
+                            arm: 11px;
+                            box: 12px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+                    Text {
+                        text: root.changed-files.length > 0 ? "Needs review" : "Ready";
+                        color: Theme.text;
+                        font-size: Theme.font-base;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    FbButton {
+                        label: "Run review";
+                        height: 24px;
+                        clicked => { root.run-review(); }
+                    }
+                }
+                Text {
+                    text: root.changed-files.length > 0
+                        ? root.changed-files.length + " modified workspace file(s) ready for review."
+                        : "Working tree is clean. Ask Wiggle to audit code or inspect git changes.";
+                    color: Theme.text-3;
+                    font-size: Theme.font-sm;
+                    wrap: word-wrap;
+                }
+
+                Rectangle { height: 1px; background: Theme.line; }
+
+                // Quick Explorer Nav Rows
                 Rectangle {
-                    height: 24px;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: ov-chg.has-hover ? Theme.raised : transparent;
+                    ov-chg := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.refresh-changes(); root.switch-tab(3); }
+                    }
                     HorizontalLayout {
-                        spacing: 8px;
+                        padding-left: 4px; padding-right: 4px; spacing: 8px;
+                        BranchGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
                         Text {
-                            text: root.context-percent + "% · " + root.context-summary;
-                            color: Theme.text-3;
-                            font-size: Theme.font-sm;
+                            text: root.changed-files.length == 1 ? "1 changed file" : root.changed-files.length + " changed files";
+                            color: Theme.text;
+                            font-size: Theme.font-base;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+                        Text { text: "+" + root.total-adds; color: Theme.diff-add; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
+                        Text { text: "-" + root.total-dels; color: Theme.diff-del; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
+                    }
+                }
+
+                Rectangle {
+                    height: 32px;
+                    border-radius: 8px;
+                    background: ov-trm.has-hover ? Theme.raised : transparent;
+                    ov-trm := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.switch-tab(2); }
+                    }
+                    HorizontalLayout {
+                        padding-left: 4px; padding-right: 4px; spacing: 8px;
+                        TerminalGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
+                        Text {
+                            text: root.is-busy ? "Working · " + root.mode-id : root.engine-info;
+                            color: Theme.text-2;
+                            font-size: Theme.font-base;
                             vertical-alignment: center;
                             horizontal-stretch: 1;
                             overflow: elide;
                         }
-                        FbButton {
-                            label: "Compact";
-                            height: 24px;
-                            y: (parent.height - self.height) / 2;
-                            clicked => { root.compact-context(); }
-                        }
+                        Text { text: root.effort-label; color: Theme.text-3; font-size: Theme.font-sm; vertical-alignment: center; }
                     }
                 }
 
-                // Review Card
-                Rectangle { height: 4px; }
-                Text {
-                    text: "Review";
-                    color: Theme.text-2;
-                    font-size: Theme.font-base;
-                    font-weight: 500;
-                }
-                SectionCard {
-                    height: rev-col.preferred-height + 20px;
-                    rev-col := VerticalLayout {
-                        x: 0px; y: 10px;
-                        width: parent.width;
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 8px;
-
-                        HorizontalLayout {
-                            spacing: 8px;
-                            Rectangle {
-                                width: 18px;
-                                height: 18px;
-                                y: (parent.height - self.height) / 2;
-                                border-radius: 4px;
-                                background: root.changed-files.length > 0 ? Theme.warn : Theme.brand-soft;
-
-                                if root.changed-files.length == 0 : CheckGlyph {
-                                    ink: Theme.on-accent;
-                                    box: 12px;
-                                    x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2;
-                                }
-                                if root.changed-files.length > 0 : Text {
-                                    text: "!";
-                                    color: Theme.on-warn;
-                                    font-size: Theme.font-sm;
-                                    font-weight: 800;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-                            Text {
-                                text: root.changed-files.length > 0 ? "Needs review" : "Ready";
-                                color: Theme.text;
-                                font-size: Theme.font-md;
-                                font-weight: 600;
-                                vertical-alignment: center;
-                            }
-                            Rectangle { horizontal-stretch: 1; }
-                            FbButton {
-                                label: "Run review";
-                                height: 24px;
-                                clicked => { root.run-review(); }
-                            }
-                        }
-                        Text {
-                            width: parent.width - 24px;
-                            text: root.changed-files.length > 0
-                                ? root.changed-files.length + " modified workspace file(s) ready for OpenCode review."
-                                : "Working tree is clean. Ask OpenCode to audit code or inspect git changes.";
-                            color: Theme.text-2;
-                            font-size: Theme.font-base;
-                            wrap: word-wrap;
-                        }
+                for site in root.preview-sites : Rectangle {
+                    height: 32px;
+                    border-radius: 8px;
+                    background: st-row-t.has-hover ? Theme.raised : transparent;
+                    st-row-t := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.open-external(site.url); }
                     }
-                }
-
-                // Changes Summary Card (click opens Tab 3 Changes)
-                Rectangle { height: 4px; }
-                Text {
-                    text: "Changes";
-                    color: Theme.text-2;
-                    font-size: Theme.font-base;
-                    font-weight: 500;
-                }
-                SectionCard {
-                    clickable: true;
-                    height: 40px;
-                    clicked => { root.refresh-changes(); root.switch-tab(3); }
-
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 8px;
-
-                        FileGlyph { ink: Theme.text-2; box: 14px; y: (parent.height - self.height) / 2; }
-                        Text {
-                            text: root.changed-files.length == 1
-                                ? "1 file"
-                                : root.changed-files.length + " files";
-                            color: Theme.text;
-                            font-size: Theme.font-md;
-                            vertical-alignment: center;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        Text {
-                            text: "+" + root.total-adds;
-                            color: Theme.diff-add;
-                            font-size: Theme.font-base;
-                            font-weight: 500;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: "-" + root.total-dels;
-                            color: Theme.diff-del;
-                            font-size: Theme.font-base;
-                            font-weight: 500;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-
-                // Agents Card
-                Rectangle { height: 4px; }
-                Text {
-                    text: "Agents";
-                    color: Theme.text-2;
-                    font-size: Theme.font-base;
-                    font-weight: 500;
-                }
-                SectionCard {
-                    clickable: true;
-                    height: 40px;
-                    clicked => { root.switch-tab(2); }
-
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 8px;
-
-                        ActivityGlyph {
-                            ink: root.is-busy ? Theme.accent : Theme.text-2;
-                            box: 14px;
-                            y: (parent.height - self.height) / 2;
-                        }
-                        Text {
-                            text: root.is-busy
-                                ? "Working · " + root.mode-id
-                                : (root.finished-runs > 0
-                                    ? root.finished-runs + " finished"
-                                    : root.engine-info + " · idle");
-                            color: Theme.text;
-                            font-size: Theme.font-md;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        Text {
-                            text: root.effort-label;
-                            color: Theme.text-3;
-                            font-size: Theme.font-sm;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-
-                // Sites / Previews Card
-                Rectangle { height: 4px; }
-                Text {
-                    text: "Sites & Previews";
-                    color: Theme.text-2;
-                    font-size: Theme.font-base;
-                    font-weight: 500;
-                }
-                if root.preview-sites.length == 0 : SectionCard {
-                    clickable: true;
-                    height: 40px;
-                    clicked => { root.open-in-explorer(root.workspace-full); }
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 8px;
-                        ExternalGlyph { ink: Theme.text-3; box: 14px; y: (parent.height - self.height) / 2; }
-                        Text {
-                            text: root.workspace;
-                            color: Theme.text-2;
-                            font-size: Theme.font-base;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        Text {
-                            text: "Open folder";
-                            color: Theme.text-3;
-                            font-size: Theme.font-sm;
-                            vertical-alignment: center;
-                        }
-                    }
-                }
-                for site in root.preview-sites : SectionCard {
-                    clickable: true;
-                    height: 40px;
-                    clicked => { root.open-external(site.url); }
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        spacing: 8px;
+                        padding-left: 4px; padding-right: 4px; spacing: 8px;
                         ExternalGlyph { ink: Theme.accent; box: 14px; y: (parent.height - self.height) / 2; }
-                        Text {
-                            text: site.label;
-                            color: Theme.text;
-                            font-size: Theme.font-md;
-                            vertical-alignment: center;
-                            overflow: elide;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        Text {
-                            text: "Preview";
-                            color: Theme.text-2;
-                            font-size: Theme.font-base;
-                            vertical-alignment: center;
-                        }
+                        Text { text: site.label; color: Theme.text; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Text { text: "Open"; color: Theme.text-3; font-size: Theme.font-sm; vertical-alignment: center; }
                     }
                 }
             }
@@ -542,7 +378,6 @@ export component RightPanel inherits Rectangle {
             vertical-stretch: 1;
             spacing: 0px;
 
-            // Explorer header actions
             Rectangle {
                 height: 44px;
                 background: Theme.panel;
@@ -555,17 +390,11 @@ export component RightPanel inherits Rectangle {
                         width: 28px;
                         height: 28px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 6px;
-                        background: up-t.has-hover ? Theme.raised : Theme.surface;
+                        border-radius: 10px;
+                        background: up-t.has-hover ? Theme.raised : Theme.surface-2;
                         border-width: 1px;
-                        border-color: Theme.line;
-                        Text {
-                            text: "↑";
-                            color: Theme.text-2;
-                            font-size: Theme.font-md;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
+                        border-color: Theme.matte-edge;
+                        ArrowUpGlyph { ink: Theme.text-2; box: 13px; x: 7.5px; y: 7.5px; }
                         up-t := TouchArea {
                             mouse-cursor: pointer;
                             clicked => { root.navigate-dir-up(); }
@@ -577,13 +406,13 @@ export component RightPanel inherits Rectangle {
                         horizontal-stretch: 1;
                         height: 28px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 7px;
-                        background: Theme.surface;
+                        border-radius: 14px;
+                        background: Theme.surface-2;
                         border-width: 1px;
-                        border-color: f-inp.has-focus ? Theme.line-strong : Theme.line;
+                        border-color: f-inp.has-focus ? Theme.line-strong : Theme.matte-edge;
 
                         HorizontalLayout {
-                            padding-left: 8px;
+                            padding-left: 10px;
                             padding-right: 6px;
                             spacing: 6px;
                             SearchGlyph { ink: Theme.text-3; box: 12px; y: (parent.height - self.height) / 2; }
@@ -624,15 +453,14 @@ export component RightPanel inherits Rectangle {
                         }
                     }
 
-                    // New file button
                     Rectangle {
                         width: 28px;
                         height: 28px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 6px;
-                        background: nf-t.has-hover ? Theme.raised : Theme.surface;
+                        border-radius: 10px;
+                        background: nf-t.has-hover ? Theme.raised : Theme.surface-2;
                         border-width: 1px;
-                        border-color: Theme.line;
+                        border-color: Theme.matte-edge;
                         PlusGlyph { ink: Theme.text-2; box: 13px; arm: 8px; x: 7.5px; y: 7.5px; }
                         nf-t := TouchArea {
                             mouse-cursor: pointer;
@@ -640,15 +468,14 @@ export component RightPanel inherits Rectangle {
                         }
                     }
 
-                    // Open folder in Explorer
                     Rectangle {
                         width: 28px;
                         height: 28px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 6px;
-                        background: ex-t.has-hover ? Theme.raised : Theme.surface;
+                        border-radius: 10px;
+                        background: ex-t.has-hover ? Theme.raised : Theme.surface-2;
                         border-width: 1px;
-                        border-color: Theme.line;
+                        border-color: Theme.matte-edge;
                         ExternalGlyph { ink: Theme.text-2; box: 13px; x: 7.5px; y: 7.5px; }
                         ex-t := TouchArea {
                             mouse-cursor: pointer;
@@ -658,7 +485,6 @@ export component RightPanel inherits Rectangle {
                 }
             }
 
-            // Current relative path strip
             Rectangle {
                 height: 24px;
                 background: Theme.surface;
@@ -675,7 +501,6 @@ export component RightPanel inherits Rectangle {
                 }
             }
 
-            // Optional New File inline row
             if root.new-file-open : Rectangle {
                 height: 36px;
                 background: Theme.surface-2;
@@ -687,7 +512,7 @@ export component RightPanel inherits Rectangle {
                         horizontal-stretch: 1;
                         height: 24px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 5px;
+                        border-radius: 6px;
                         background: Theme.code-bg;
                         border-width: 1px;
                         border-color: Theme.line-strong;
@@ -878,7 +703,7 @@ export component RightPanel inherits Rectangle {
                     Rectangle {
                         width: 26px; height: 26px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 6px;
+                        border-radius: 8px;
                         background: ext-term.has-hover ? Theme.raised : transparent;
                         ExternalGlyph { ink: Theme.text-2; box: 13px; x: 6.5px; y: 6.5px; }
                         ext-term := TouchArea {
@@ -907,7 +732,7 @@ export component RightPanel inherits Rectangle {
                             wrap: word-wrap;
                         }
                         Text {
-                            text: "Commands run by OpenCode or entered below appear here with live output.";
+                            text: "Commands run by the agent or entered below appear here with live output.";
                             color: Theme.text-3;
                             font-size: Theme.font-base;
                             wrap: word-wrap;
@@ -983,6 +808,7 @@ export component RightPanel inherits Rectangle {
                     Text {
                         text: "$";
                         color: Theme.accent;
+                        font-family: Theme.mono-font;
                         font-size: Theme.font-md;
                         font-weight: 700;
                         vertical-alignment: center;
@@ -1044,81 +870,99 @@ export component RightPanel inherits Rectangle {
             }
         }
 
-        // ============================================================ Tab 3: Response Changes / Git Diffs
+        // ============================================================ Tab 3: Changes (440px Filter Files Explorer)
         if root.right-tab == 3 : VerticalLayout {
             vertical-stretch: 1;
             spacing: 0px;
 
+            // `Filter Files` top toolbar
             Rectangle {
-                height: 62px;
+                height: 46px;
                 background: Theme.panel;
-                VerticalLayout {
-                    padding-left: 14px;
+                HorizontalLayout {
+                    padding-left: 12px;
                     padding-right: 12px;
-                    padding-top: 10px;
-                    spacing: 4px;
+                    spacing: 6px;
 
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: "Response changes";
-                            color: Theme.text;
-                            font-size: Theme.font-lg;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                        }
-                        Rectangle { horizontal-stretch: 1; }
-                        Rectangle {
-                            width: 26px; height: 26px;
-                            border-radius: 6px;
-                            background: rf-t.has-hover ? Theme.raised : transparent;
-                            RefreshGlyph { ink: Theme.text-2; box: 13px; x: 6.5px; y: 6.5px; }
-                            rf-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.refresh-changes(); }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: 30px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 14px;
+                        background: Theme.surface-2;
+                        border-width: 1px;
+                        border-color: cf-inp.has-focus ? Theme.line-strong : Theme.matte-edge;
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 6px;
+                            SearchGlyph { ink: Theme.text-3; box: 13px; y: (parent.height - self.height) / 2; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                cf-inp := TextInput {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text <=> root.changes-filter;
+                                    changed has-focus => { if (self.has-focus) { FocusState.report("changes-filter"); } }
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    color: Theme.text;
+                                    font-size: Theme.font-base;
+                                    edited => { root.changes-filter-changed(root.changes-filter); }
+                                }
+                                if root.changes-filter == "" : Text {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    text: "Filter Files";
+                                    color: Theme.text-3;
+                                    font-size: Theme.font-base;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if root.changes-filter != "" : Rectangle {
+                                width: 18px;
+                                height: 18px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: clr-cf.has-hover ? Theme.raised : transparent;
+                                XGlyph { ink: Theme.text-3; box: 9px; x: 4.5px; y: 4.5px; }
+                                clr-cf := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.changes-filter = ""; root.changes-filter-changed(""); }
+                                }
                             }
                         }
-                        FbButton {
-                            label: "Review";
-                            height: 26px;
-                            y: (parent.height - self.height) / 2;
-                            clicked => { root.run-review(); }
-                        }
                     }
-                    HorizontalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: root.changed-files.length + " files changed";
-                            color: Theme.text-3;
-                            font-size: Theme.font-base;
-                        }
-                        Text {
-                            text: "+" + root.total-adds;
-                            color: Theme.diff-add;
-                            font-size: Theme.font-base;
-                            font-weight: 600;
-                        }
-                        Text {
-                            text: "-" + root.total-dels;
-                            color: Theme.diff-del;
-                            font-size: Theme.font-base;
-                            font-weight: 600;
+
+                    Rectangle {
+                        width: 28px; height: 28px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 10px;
+                        background: rf-t.has-hover ? Theme.raised : Theme.surface-2;
+                        border-width: 1px;
+                        border-color: Theme.matte-edge;
+                        RefreshGlyph { ink: Theme.text-2; box: 13px; x: 7.5px; y: 7.5px; }
+                        rf-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.refresh-changes(); }
                         }
                     }
                 }
             }
-            Rectangle { height: 1px; background: Theme.line; }
 
             ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
                     alignment: start;
-                    padding: 8px;
-                    spacing: 3px;
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-bottom: 10px;
+                    spacing: 2px;
 
                     if root.changed-files.length == 0 : Text {
                         height: 36px;
-                        text: "Working tree is clean — no uncommitted edits.";
+                        text: root.changes-filter != "" ? "No matching modified files." : "Working tree is clean — no uncommitted edits.";
                         color: Theme.text-3;
                         font-size: Theme.font-base;
                         vertical-alignment: center;
@@ -1128,9 +972,9 @@ export component RightPanel inherits Rectangle {
                         spacing: 3px;
 
                         Rectangle {
-                            height: 30px;
-                            border-radius: 7px;
-                            background: ch.path == root.selected-diff-path ? Theme.surface-2 : (ch-t.has-hover ? Theme.raised : transparent);
+                            height: 28px;
+                            border-radius: 8px;
+                            background: ch.path == root.selected-diff-path ? Theme.selected-row : (ch-t.has-hover ? Theme.raised : transparent);
 
                             ch-t := TouchArea {
                                 mouse-cursor: pointer;
@@ -1138,55 +982,43 @@ export component RightPanel inherits Rectangle {
                             }
 
                             HorizontalLayout {
-                                padding-left: 6px;
+                                padding-left: 4px;
                                 padding-right: 8px;
                                 spacing: 6px;
                                 Rectangle {
-                                    width: 18px; height: 22px; y: (parent.height - self.height) / 2;
+                                    width: 16px; height: 22px; y: (parent.height - self.height) / 2;
                                     border-radius: 4px;
                                     background: ch-exp-t.has-hover ? Theme.surface-3 : transparent;
-                                    Text {
-                                        text: ch.expanded ? "v" : ">";
-                                        color: Theme.text-3;
-                                        font-size: Theme.font-2xs;
-                                        font-weight: 700;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
+                                    if ch.expanded : ChevronDownGlyph { x: 3px; y: 6px; box: 10px; ink: Theme.text-3; }
+                                    if !ch.expanded : ChevronRightGlyph { x: 3px; y: 6px; box: 10px; ink: Theme.text-3; }
                                     ch-exp-t := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.toggle-changed-file(ch.path); }
                                     }
                                 }
+                                // Colored file-type pill
                                 if ch.ext != "" : Rectangle {
-                                    width: 28px; height: 18px; y: (parent.height - self.height) / 2;
+                                    width: 24px; height: 16px; y: (parent.height - self.height) / 2;
                                     border-radius: 4px;
-                                    background: Theme.code-bg;
-                                    border-width: 1px; border-color: Theme.line;
+                                    background: ch.ext == "TS" || ch.ext == "JSX" || ch.ext == "TSX" || ch.ext == "JS"
+                                        ? #cf2f2f28
+                                        : (ch.ext == "RS" || ch.ext == "YML" || ch.ext == "YAML" || ch.ext == "TOML"
+                                            ? #f59e0b26
+                                            : (ch.ext == "SLINT" || ch.ext == "UI" || ch.ext == "CSS"
+                                                ? #38bdf824
+                                                : Theme.surface-2));
                                     Text {
                                         text: ch.ext;
-                                        color: ch.ext == "RS" ? Theme.warn : (ch.ext == "UI" ? Theme.accent : (ch.ext == "TS" || ch.ext == "JS" ? #60a5fa : Theme.text-2));
+                                        color: ch.ext == "TS" || ch.ext == "JSX" || ch.ext == "TSX" || ch.ext == "JS"
+                                            ? #e57373
+                                            : (ch.ext == "RS" || ch.ext == "YML" || ch.ext == "YAML" || ch.ext == "TOML"
+                                                ? Theme.warn
+                                                : (ch.ext == "SLINT" || ch.ext == "UI" || ch.ext == "CSS"
+                                                    ? #60a5fa
+                                                    : Theme.accent));
                                         font-family: Theme.mono-font;
-                                        font-size: Theme.font-2xs;
-                                        font-weight: 700;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                                Rectangle {
-                                    width: 20px; height: 18px; y: (parent.height - self.height) / 2;
-                                    border-radius: 4px;
-                                    background: ch.status == "??" || ch.status == "A"
-                                        ? Theme.diff-add-bg
-                                        : (ch.status == "D" ? Theme.diff-del-bg : Theme.surface-2);
-                                    Text {
-                                        text: ch.status;
-                                        color: ch.status == "??" || ch.status == "A"
-                                            ? Theme.diff-add
-                                            : (ch.status == "D" ? Theme.diff-del : Theme.warn);
-                                        font-family: Theme.mono-font;
-                                        font-size: Theme.font-xs;
-                                        font-weight: 700;
+                                        font-size: 9px;
+                                        font-weight: 600;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
                                     }
@@ -1208,16 +1040,18 @@ export component RightPanel inherits Rectangle {
                                     horizontal-stretch: 1;
                                 }
                                 if ch.dir == "" : Rectangle { horizontal-stretch: 1; }
-                                if ch.added > 0 : Text {
+                                Text {
                                     text: "+" + ch.added;
-                                    color: Theme.diff-add;
-                                    font-size: Theme.font-sm;
+                                    color: ch.added > 0 ? Theme.diff-add : Theme.text-4;
+                                    font-size: Theme.font-xs;
+                                    font-weight: 500;
                                     vertical-alignment: center;
                                 }
-                                if ch.removed > 0 : Text {
+                                Text {
                                     text: "-" + ch.removed;
-                                    color: Theme.diff-del;
-                                    font-size: Theme.font-sm;
+                                    color: ch.removed > 0 ? Theme.diff-del : Theme.text-4;
+                                    font-size: Theme.font-xs;
+                                    font-weight: 500;
                                     vertical-alignment: center;
                                 }
                             }
@@ -1368,7 +1202,7 @@ export component RightPanel inherits Rectangle {
                         border-radius: 6px;
                         background: Theme.brand-soft;
                         Text {
-                            text: "OpenCode";
+                            text: "Wiggle";
                             color: Theme.on-accent;
                             font-size: Theme.font-sm;
                             font-weight: 600;
@@ -1384,17 +1218,16 @@ export component RightPanel inherits Rectangle {
                     font-size: Theme.font-sm;
                 }
 
-                // Zen Free Tier Quota Card
                 SectionCard {
-                    height: zen-c.preferred-height + 24px;
-                    zen-c := VerticalLayout {
+                    height: quota-c.preferred-height + 24px;
+                    quota-c := VerticalLayout {
                         x: 0px; y: 12px;
                         width: parent.width;
                         padding-left: 14px;
                         padding-right: 14px;
                         spacing: 10px;
 
-                        Text { text: "Zen Free Daily Quota"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
+                        Text { text: "Free Daily Quota"; color: Theme.text; font-size: Theme.font-md; font-weight: 600; }
                         HorizontalLayout {
                             Text {
                                 text: root.usage-used + " / " + root.usage-limit + " reqs";
@@ -1433,7 +1266,6 @@ export component RightPanel inherits Rectangle {
                     }
                 }
 
-                // 7-Day Activity Card
                 SectionCard {
                     height: act-c.preferred-height + 24px;
                     act-c := VerticalLayout {
@@ -1479,7 +1311,7 @@ export component RightPanel inherits Rectangle {
                             }
                         }
                         Text {
-                            text: root.total-sessions-db + " OpenCode sessions stored locally";
+                            text: root.total-sessions-db + " sessions stored locally";
                             color: Theme.text-3;
                             font-size: Theme.font-sm;
                         }
@@ -1515,7 +1347,7 @@ export component RightPanel inherits Rectangle {
                 }
 
                 Text {
-                    text: "OPENCODE SLASH COMMANDS";
+                    text: "SLASH COMMANDS";
                     color: Theme.text-3;
                     font-size: Theme.font-xs;
                     font-weight: 600;

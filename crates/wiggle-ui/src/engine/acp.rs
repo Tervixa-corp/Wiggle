@@ -4,15 +4,40 @@
 //! Emits structured updates (message chunks, thinking, tool calls, diffs,
 //! subagent child info, slash commands, model/effort/mode config options,
 //! permission requests, token usage, and session lists) so the UI can render
-//! the Freebuff visual experience powered entirely by OpenCode.
+//! the Wiggle workbench experience powered behind the scenes by OpenCode.
 
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{channel, Receiver, Sender, TryRecvError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum RpcId {
+    Int(u64),
+    Str(String),
+}
+
+impl RpcId {
+    fn to_json(&self) -> serde_json::Value {
+        match self {
+            RpcId::Int(n) => serde_json::json!(n),
+            RpcId::Str(s) => serde_json::json!(s),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct PendingRequestEntry {
+    rpc_id: RpcId,
+    params: serde_json::Value,
+    is_elicitation: bool,
+    field_key: String,
+    is_boolean: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigOptionItem {
@@ -105,13 +130,16 @@ pub enum EngineEvent {
     Ready {
         agent: String,
         version: String,
+        supports_steering: bool,
     },
     SessionReady {
         session_id: String,
         config: SessionConfigState,
         replayed: bool,
     },
+    SessionLoadFailed(String),
     ConfigUpdated(SessionConfigState),
+    ModeUpdated(String),
     CommandsUpdated(Vec<SlashCommandInfo>),
     SessionsListed(Vec<OpenCodeSession>),
     PlanUpdated(Vec<crate::core::usage::TodoItem>),
@@ -149,6 +177,7 @@ pub enum EngineEvent {
         cost_label: String,
     },
     Exited,
+    StderrLine(String),
     Diagnostic(String),
     Failed(String),
 }
@@ -156,12 +185,12 @@ pub enum EngineEvent {
 #[derive(Debug, PartialEq)]
 pub enum Frame {
     Request {
-        id: u64,
+        id: RpcId,
         method: String,
         params: serde_json::Value,
     },
     Response {
-        id: u64,
+        id: RpcId,
         result: Option<serde_json::Value>,
         error: Option<String>,
     },
@@ -181,7 +210,16 @@ pub fn parse_frame(line: &str) -> Frame {
         return Frame::Unknown(trimmed.to_string());
     };
     let method = value.get("method").and_then(|m| m.as_str());
-    match (value.get("id").and_then(|i| i.as_u64()), method) {
+    let rpc_id = value.get("id").and_then(|i| {
+        if let Some(u) = i.as_u64() {
+            Some(RpcId::Int(u))
+        } else if let Some(n) = i.as_i64() {
+            Some(RpcId::Str(n.to_string()))
+        } else {
+            i.as_str().map(|s| RpcId::Str(s.to_string()))
+        }
+    });
+    match (rpc_id, method) {
         (Some(id), Some(method)) => Frame::Request {
             id,
             method: method.to_string(),
@@ -401,6 +439,18 @@ fn extract_tool_content_and_diffs(v: &serde_json::Value) -> (Option<String>, Vec
                         }
                     }
                 }
+                Some("terminal") => {
+                    if let Some(t) = item
+                        .get("output")
+                        .or_else(|| item.get("text"))
+                        .or_else(|| item.pointer("/content/text"))
+                        .and_then(|x| x.as_str())
+                    {
+                        if !t.is_empty() {
+                            text_parts.push(t.to_string());
+                        }
+                    }
+                }
                 Some("diff") => {
                     let path = item
                         .get("path")
@@ -417,6 +467,17 @@ fn extract_tool_content_and_diffs(v: &serde_json::Value) -> (Option<String>, Vec
                         }
                     }
                 }
+            }
+        }
+    }
+    if text_parts.is_empty() {
+        if let Some(raw_out) = v
+            .pointer("/rawOutput/output")
+            .or_else(|| v.pointer("/rawOutput/stdout"))
+            .and_then(|x| x.as_str())
+        {
+            if !raw_out.trim().is_empty() {
+                text_parts.push(raw_out.to_string());
             }
         }
     }
@@ -582,14 +643,14 @@ fn read_text_file(
 
 fn write_reply(
     stdin: &Arc<Mutex<ChildStdin>>,
-    id: u64,
+    id: &RpcId,
     result: Result<serde_json::Value, (i64, String)>,
 ) {
     let message = match result {
-        Ok(result) => serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+        Ok(result) => serde_json::json!({ "jsonrpc": "2.0", "id": id.to_json(), "result": result }),
         Err((code, message)) => serde_json::json!({
             "jsonrpc": "2.0",
-            "id": id,
+            "id": id.to_json(),
             "error": { "code": code, "message": message }
         }),
     };
@@ -653,25 +714,97 @@ pub fn resolve_engine(
     PathBuf::from("opencode")
 }
 
+fn parse_elicitation_form(params: &serde_json::Value) -> (String, String, String, bool, Vec<PermissionOption>) {
+    let title = params
+        .get("message")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("Question from Agent")
+        .to_string();
+    let mut field_key = "answer".to_string();
+    let mut detail = String::new();
+    let mut is_boolean = false;
+    let mut options = Vec::new();
+    if let Some(props) = params.pointer("/requestedSchema/properties").and_then(|p| p.as_object()) {
+        if let Some((k, schema)) = props.iter().next() {
+            field_key = k.clone();
+            let ftype = schema.get("type").and_then(|t| t.as_str()).unwrap_or("string");
+            is_boolean = ftype == "boolean";
+            let f_title = schema.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let f_desc = schema.get("description").and_then(|v| v.as_str()).unwrap_or("");
+            detail = match (f_title.is_empty(), f_desc.is_empty()) {
+                (false, false) => format!("{f_title}: {f_desc}"),
+                (false, true) => f_title.to_string(),
+                (true, false) => f_desc.to_string(),
+                (true, true) => String::new(),
+            };
+            let arr_opt = schema
+                .get("oneOf")
+                .or_else(|| schema.pointer("/items/anyOf"))
+                .or_else(|| schema.get("enum"))
+                .and_then(|v| v.as_array());
+            if let Some(arr) = arr_opt {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        options.push(PermissionOption {
+                            option_id: s.to_string(),
+                            label: s.to_string(),
+                            kind: "question_opt".to_string(),
+                        });
+                    } else if let Some(val) = item.get("const").or_else(|| item.get("value")).and_then(|v| v.as_str()) {
+                        let lbl = item.get("title").or_else(|| item.get("label")).and_then(|v| v.as_str()).unwrap_or(val);
+                        options.push(PermissionOption {
+                            option_id: val.to_string(),
+                            label: lbl.to_string(),
+                            kind: "question_opt".to_string(),
+                        });
+                    }
+                }
+            } else if is_boolean {
+                options.push(PermissionOption {
+                    option_id: "true".into(),
+                    label: "Yes".into(),
+                    kind: "question_opt".into(),
+                });
+                options.push(PermissionOption {
+                    option_id: "false".into(),
+                    label: "No".into(),
+                    kind: "question_opt".into(),
+                });
+            }
+        }
+    }
+    (title, detail, field_key, is_boolean, options)
+}
+
 pub struct Engine {
     child: Child,
     stdin: Arc<Mutex<ChildStdin>>,
     events: Receiver<EngineEvent>,
-    pending: Arc<Mutex<HashMap<u64, Sender<Frame>>>>,
-    permissions: Arc<Mutex<HashMap<u64, serde_json::Value>>>,
-    turns: Arc<Mutex<HashSet<u64>>>,
+    pending: Arc<Mutex<HashMap<RpcId, Sender<Frame>>>>,
+    permissions: Arc<Mutex<HashMap<u64, PendingRequestEntry>>>,
+    turns: Arc<Mutex<HashSet<RpcId>>>,
+    shutdown: Arc<AtomicBool>,
+    pub supports_steering: bool,
     session: Option<String>,
     next_id: u64,
 }
 
 impl Engine {
     pub fn start(workspace: &Path) -> Result<Engine, String> {
+        Self::start_with_shutdown(workspace, Arc::new(AtomicBool::new(false)))
+    }
+
+    pub fn start_with_shutdown(
+        workspace: &Path,
+        shutdown: Arc<AtomicBool>,
+    ) -> Result<Engine, String> {
         let mut cmd = Command::new(engine_binary());
         cmd.arg("acp")
             .current_dir(workspace)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
+            .stderr(Stdio::piped());
 
         #[cfg(windows)]
         {
@@ -682,7 +815,7 @@ impl Engine {
 
         let mut child = cmd
             .spawn()
-            .map_err(|err| format!("could not start the opencode engine: {err}"))?;
+            .map_err(|err| format!("could not start the engine: {err}"))?;
 
         let stdin = child
             .stdin
@@ -692,24 +825,42 @@ impl Engine {
             .stdout
             .take()
             .ok_or_else(|| "engine stdout unavailable".to_string())?;
+        let stderr = child.stderr.take();
 
         let (tx, rx) = channel::<EngineEvent>();
-        // Resolved once so the file-read handler can jail every request to the
-        // session's workspace even though the engine reports absolute paths.
+        // Immutable per-engine workspace jail so concurrent project sessions remain strictly isolated.
         let workspace_root = workspace
             .canonicalize()
             .unwrap_or_else(|_| workspace.to_path_buf());
-        let pending: Arc<Mutex<HashMap<u64, Sender<Frame>>>> = Arc::new(Mutex::new(HashMap::new()));
-        let permissions: Arc<Mutex<HashMap<u64, serde_json::Value>>> =
+        let pending: Arc<Mutex<HashMap<RpcId, Sender<Frame>>>> =
             Arc::new(Mutex::new(HashMap::new()));
-        let turns: Arc<Mutex<HashSet<u64>>> = Arc::new(Mutex::new(HashSet::new()));
+        let permissions: Arc<Mutex<HashMap<u64, PendingRequestEntry>>> =
+            Arc::new(Mutex::new(HashMap::new()));
+        let turns: Arc<Mutex<HashSet<RpcId>>> = Arc::new(Mutex::new(HashSet::new()));
         let stdin = Arc::new(Mutex::new(stdin));
+        let req_seq = Arc::new(AtomicU64::new(1));
+
+        if let Some(stderr) = stderr {
+            let tx_err = tx.clone();
+            std::thread::spawn(move || {
+                let reader = BufReader::new(stderr);
+                for line in reader.lines() {
+                    let Ok(raw) = line else { break };
+                    let cleaned = crate::core::workspace::strip_ansi(&raw).trim().to_string();
+                    if !cleaned.is_empty() {
+                        let _ = tx_err.send(EngineEvent::StderrLine(cleaned));
+                    }
+                }
+            });
+        }
 
         {
             let pending = pending.clone();
             let permissions = permissions.clone();
             let turns = turns.clone();
             let replies = stdin.clone();
+            let ws_root = workspace_root;
+            let req_seq = req_seq.clone();
             let tx = tx.clone();
             std::thread::spawn(move || {
                 let reader = BufReader::new(stdout);
@@ -718,11 +869,24 @@ impl Engine {
                     match parse_frame(&line) {
                         Frame::Request { id, method, params } => match method.as_str() {
                             "fs/read_text_file" => {
-                                let reply = read_text_file(&params, &workspace_root);
-                                write_reply(&replies, id, reply);
+                                let reply = read_text_file(&params, &ws_root);
+                                write_reply(&replies, &id, reply);
                             }
                             "session/request_permission" => {
-                                permissions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, params.clone());
+                                let ui_req_id = req_seq.fetch_add(1, Ordering::SeqCst);
+                                permissions
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                    .insert(
+                                        ui_req_id,
+                                        PendingRequestEntry {
+                                            rpc_id: id,
+                                            params: params.clone(),
+                                            is_elicitation: false,
+                                            field_key: String::new(),
+                                            is_boolean: false,
+                                        },
+                                    );
                                 let title = permission_title(&params);
                                 let kind = params
                                     .pointer("/toolCall/kind")
@@ -779,7 +943,7 @@ impl Engine {
                                     .unwrap_or_default();
                                 let has_always = options.iter().any(|o| o.kind == "allow_always");
                                 let _ = tx.send(EngineEvent::Permission {
-                                    request_id: id,
+                                    request_id: ui_req_id,
                                     session: request_session(&params),
                                     title,
                                     kind,
@@ -789,9 +953,37 @@ impl Engine {
                                     options,
                                 });
                             }
+                            "elicitation/create" => {
+                                let ui_req_id = req_seq.fetch_add(1, Ordering::SeqCst);
+                                let (title, detail, field_key, is_boolean, options) =
+                                    parse_elicitation_form(&params);
+                                permissions
+                                    .lock()
+                                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                    .insert(
+                                        ui_req_id,
+                                        PendingRequestEntry {
+                                            rpc_id: id,
+                                            params: params.clone(),
+                                            is_elicitation: true,
+                                            field_key,
+                                            is_boolean,
+                                        },
+                                    );
+                                let _ = tx.send(EngineEvent::Permission {
+                                    request_id: ui_req_id,
+                                    session: request_session(&params),
+                                    title,
+                                    kind: "question".to_string(),
+                                    detail,
+                                    diff_preview: String::new(),
+                                    has_always: false,
+                                    options,
+                                });
+                            }
                             other => write_reply(
                                 &replies,
-                                id,
+                                &id,
                                 Err((-32601, format!("{other} is not supported by this client"))),
                             ),
                         },
@@ -865,6 +1057,10 @@ impl Engine {
                         }
                     }
                 }
+                pending
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clear();
                 let _ = tx.send(EngineEvent::Exited);
             });
         }
@@ -876,6 +1072,8 @@ impl Engine {
             pending,
             permissions,
             turns,
+            shutdown,
+            supports_steering: false,
             session: None,
             next_id: 1,
         };
@@ -884,21 +1082,33 @@ impl Engine {
             "initialize",
             serde_json::json!({
                 "protocolVersion": 1,
-                "clientCapabilities": { "fs": { "readTextFile": true, "writeTextFile": false } }
+                "clientCapabilities": {
+                    "fs": { "readTextFile": true, "writeTextFile": false },
+                    "elicitation": { "form": {} }
+                }
             }),
             Duration::from_secs(30),
         )?;
         let agent = init
             .pointer("/agentInfo/name")
             .and_then(|v| v.as_str())
-            .unwrap_or("OpenCode")
+            .unwrap_or("Wiggle Engine")
             .to_string();
         let version = init
             .pointer("/agentInfo/version")
             .and_then(|v| v.as_str())
             .unwrap_or("unknown")
             .to_string();
-        let _ = tx.send(EngineEvent::Ready { agent, version });
+        let supports_steering = init
+            .pointer("/_meta/steering/supported")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        engine.supports_steering = supports_steering;
+        let _ = tx.send(EngineEvent::Ready {
+            agent,
+            version,
+            supports_steering,
+        });
         Ok(engine)
     }
 
@@ -1115,7 +1325,6 @@ fn prompt_attachment_block(path: &Path) -> serde_json::Value {
 }
 
 impl Engine {
-
     pub fn prompt_with_attachments(
         &mut self,
         text: &str,
@@ -1125,9 +1334,13 @@ impl Engine {
             .session
             .clone()
             .ok_or_else(|| "no session; call new_session first".to_string())?;
-        let id = self.next_id;
+        let id_num = self.next_id;
         self.next_id += 1;
-        self.turns.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id);
+        let rpc_id = RpcId::Int(id_num);
+        self.turns
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(rpc_id.clone());
 
         let mut blocks = vec![serde_json::json!({ "type": "text", "text": text })];
         for path in attachments {
@@ -1136,7 +1349,7 @@ impl Engine {
 
         let sent = self.send(serde_json::json!({
             "jsonrpc": "2.0",
-            "id": id,
+            "id": id_num,
             "method": "session/prompt",
             "params": {
                 "sessionId": session,
@@ -1144,9 +1357,39 @@ impl Engine {
             }
         }));
         if sent.is_err() {
-            self.turns.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&id);
+            self.turns
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(&rpc_id);
         }
         sent
+    }
+
+    pub fn steer_with_attachments(
+        &mut self,
+        text: &str,
+        attachments: &[PathBuf],
+    ) -> Result<bool, String> {
+        if !self.supports_steering {
+            return Ok(false);
+        }
+        let session = self
+            .session
+            .clone()
+            .ok_or_else(|| "no session; call new_session first".to_string())?;
+        let mut blocks = vec![serde_json::json!({ "type": "text", "text": text })];
+        for path in attachments {
+            blocks.push(prompt_attachment_block(path));
+        }
+        let res = self.request(
+            "_session/steering",
+            serde_json::json!({
+                "sessionId": session,
+                "prompt": blocks
+            }),
+            Duration::from_secs(10),
+        )?;
+        Ok(res.get("outcome").and_then(|v| v.as_str()) == Some("injected"))
     }
 
     pub fn prompt(&mut self, text: &str) -> Result<(), String> {
@@ -1157,9 +1400,20 @@ impl Engine {
         let Some(session) = self.session.clone() else {
             return Ok(());
         };
-        let waiting: Vec<u64> = self.permissions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).keys().copied().collect();
-        for id in waiting {
-            let _ = self.reply(id, Ok(serde_json::json!({ "outcome": "cancelled" })));
+        let waiting: Vec<(RpcId, bool)> = self
+            .permissions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .drain()
+            .map(|(_, entry)| (entry.rpc_id, entry.is_elicitation))
+            .collect();
+        for (rpc_id, is_elicit) in waiting {
+            let body = if is_elicit {
+                serde_json::json!({ "action": "cancel" })
+            } else {
+                serde_json::json!({ "outcome": "cancelled" })
+            };
+            let _ = self.reply(&rpc_id, Ok(body));
         }
         self.send(serde_json::json!({
             "jsonrpc": "2.0",
@@ -1173,13 +1427,27 @@ impl Engine {
         request_id: u64,
         choice: PermissionChoice,
     ) -> Result<(), String> {
-        let params = self
+        let entry = self
             .permissions
             .lock()
             .unwrap()
             .remove(&request_id)
             .ok_or_else(|| format!("permission request {request_id} is no longer pending"))?;
-        self.reply(request_id, Ok(permission_outcome(&params, choice)))
+        if entry.is_elicitation {
+            let payload = match choice {
+                PermissionChoice::Reject => serde_json::json!({ "action": "decline" }),
+                _ => {
+                    let val = if entry.is_boolean {
+                        serde_json::Value::Bool(true)
+                    } else {
+                        serde_json::Value::String("yes".to_string())
+                    };
+                    serde_json::json!({ "action": "accept", "content": { entry.field_key: val } })
+                }
+            };
+            return self.reply(&entry.rpc_id, Ok(payload));
+        }
+        self.reply(&entry.rpc_id, Ok(permission_outcome(&entry.params, choice)))
     }
 
     pub fn answer_permission_option(
@@ -1187,28 +1455,88 @@ impl Engine {
         request_id: u64,
         option_id: &str,
     ) -> Result<(), String> {
-        let _params = self
+        let entry = self
             .permissions
             .lock()
             .unwrap()
             .remove(&request_id)
             .ok_or_else(|| format!("permission request {request_id} is no longer pending"))?;
+        if entry.is_elicitation {
+            let val = if entry.is_boolean {
+                serde_json::Value::Bool(option_id == "true")
+            } else {
+                serde_json::Value::String(option_id.to_string())
+            };
+            return self.reply(
+                &entry.rpc_id,
+                Ok(serde_json::json!({ "action": "accept", "content": { entry.field_key: val } })),
+            );
+        }
         self.reply(
-            request_id,
+            &entry.rpc_id,
             Ok(serde_json::json!({ "outcome": "selected", "optionId": option_id })),
         )
     }
 
+    pub fn answer_permission_text(
+        &mut self,
+        request_id: u64,
+        answer: &str,
+    ) -> Result<(), String> {
+        let entry = self
+            .permissions
+            .lock()
+            .unwrap()
+            .remove(&request_id)
+            .ok_or_else(|| format!("permission request {request_id} is no longer pending"))?;
+        if entry.is_elicitation {
+            let trimmed = answer.trim();
+            let val = if entry.is_boolean {
+                serde_json::Value::Bool(matches!(trimmed.to_ascii_lowercase().as_str(), "y" | "yes" | "true" | "1"))
+            } else {
+                serde_json::Value::String(trimmed.to_string())
+            };
+            return self.reply(
+                &entry.rpc_id,
+                Ok(serde_json::json!({ "action": "accept", "content": { entry.field_key: val } })),
+            );
+        }
+        let lower = answer.trim().to_ascii_lowercase();
+        let matched = entry
+            .params
+            .get("options")
+            .and_then(|o| o.as_array())
+            .and_then(|arr| {
+                arr.iter().find_map(|opt| {
+                    let id = opt.get("optionId").and_then(|v| v.as_str())?;
+                    let lbl = opt.get("name").or_else(|| opt.get("label")).and_then(|v| v.as_str()).unwrap_or("");
+                    if id.eq_ignore_ascii_case(&lower) || lbl.to_ascii_lowercase().contains(&lower) {
+                        Some(id.to_string())
+                    } else {
+                        None
+                    }
+                })
+            });
+        if let Some(opt_id) = matched {
+            self.reply(
+                &entry.rpc_id,
+                Ok(serde_json::json!({ "outcome": "selected", "optionId": opt_id })),
+            )
+        } else {
+            self.reply(&entry.rpc_id, Ok(permission_outcome(&entry.params, PermissionChoice::AllowOnce)))
+        }
+    }
+
     fn reply(
         &mut self,
-        id: u64,
+        id: &RpcId,
         result: Result<serde_json::Value, (i64, String)>,
     ) -> Result<(), String> {
         let message = match result {
-            Ok(result) => serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+            Ok(result) => serde_json::json!({ "jsonrpc": "2.0", "id": id.to_json(), "result": result }),
             Err((code, message)) => serde_json::json!({
                 "jsonrpc": "2.0",
-                "id": id,
+                "id": id.to_json(),
                 "error": { "code": code, "message": message }
             }),
         };
@@ -1235,25 +1563,53 @@ impl Engine {
         params: serde_json::Value,
         timeout: Duration,
     ) -> Result<serde_json::Value, String> {
-        let id = self.next_id;
+        let id_num = self.next_id;
         self.next_id += 1;
+        let rpc_id = RpcId::Int(id_num);
         let (tx, rx) = channel();
-        self.pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id, tx);
+        self.pending
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(rpc_id.clone(), tx);
         self.send(serde_json::json!({
             "jsonrpc": "2.0",
-            "id": id,
+            "id": id_num,
             "method": method,
             "params": params
         }))?;
 
-        match rx.recv_timeout(timeout) {
-            Ok(Frame::Response { result, error, .. }) => match (result, error) {
-                (_, Some(error)) => Err(error),
-                (Some(result), None) => Ok(result),
-                (None, None) => Ok(serde_json::Value::Null),
-            },
-            Ok(_) => Err(format!("{method}: unexpected frame")),
-            Err(_) => Err(format!("{method}: the engine did not answer")),
+        let deadline = Instant::now() + timeout;
+        loop {
+            if self.shutdown.load(Ordering::Acquire) {
+                self.pending
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&rpc_id);
+                return Err(format!("{method}: engine shut down"));
+            }
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                self.pending
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&rpc_id);
+                return Err(format!("{method}: the engine did not answer"));
+            }
+            let step = remaining.min(Duration::from_millis(100));
+            match rx.recv_timeout(step) {
+                Ok(Frame::Response { result, error, .. }) => {
+                    return match (result, error) {
+                        (_, Some(error)) => Err(error),
+                        (Some(result), None) => Ok(result),
+                        (None, None) => Ok(serde_json::Value::Null),
+                    };
+                }
+                Ok(_) => return Err(format!("{method}: unexpected frame")),
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(format!("{method}: the engine did not answer"));
+                }
+            }
         }
     }
 
@@ -1402,6 +1758,15 @@ fn route_session_update(tx: &Sender<EngineEvent>, params: &serde_json::Value) {
             let state = parse_config_options(update);
             let _ = tx.send(EngineEvent::ConfigUpdated(state));
         }
+        "current_mode_update" => {
+            if let Some(m) = update
+                .get("currentModeId")
+                .or_else(|| update.get("modeId"))
+                .and_then(|v| v.as_str())
+            {
+                let _ = tx.send(EngineEvent::ModeUpdated(m.to_string()));
+            }
+        }
         "session_info_update" => {
             let title = update
                 .get("title")
@@ -1457,6 +1822,7 @@ fn route_session_update(tx: &Sender<EngineEvent>, params: &serde_json::Value) {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        self.shutdown.store(true, Ordering::Release);
         let _ = self.child.kill();
         let _ = self.child.wait();
     }

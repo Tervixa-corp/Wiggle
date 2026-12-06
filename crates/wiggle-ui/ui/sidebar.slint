@@ -1,11 +1,12 @@
-// 264px multi-project sidebar: project groups, sessions, archive and usage footer.
+// 264px multi-project sidebar: wordmark header, quick actions, project tree, archive and unboxed footer.
 import {
-    ActivityDay, FocusState, ProjectGroup, SessionItem, Theme
+    FocusState, ProjectGroup, SessionItem, Theme
 } from "theme.slint";
 import {
-    ClockGlyph, ComposeGlyph, FlameGlyph, FolderGlyph, FolderPlusGlyph,
-    ForkGlyph, FreebuffMarkGlyph, PauseGlyph, PencilGlyph, PlayGlyph, PlusGlyph,
-    SearchGlyph, TemplatesGlyph, XGlyph
+    ActivityGlyph, ChevronDownGlyph, ChevronRightGlyph, ClockGlyph,
+    ComposeGlyph, FolderGlyph, FolderPlusGlyph, ForkGlyph,
+    WiggleMarkGlyph, PauseGlyph, PencilGlyph, PlayGlyph, PlusGlyph,
+    SearchGlyph, XGlyph
 } from "icons.slint";
 import { TopIconButton } from "controls.slint";
 
@@ -38,8 +39,12 @@ export component SessionSidebar inherits Rectangle {
     in property <string> session-timer-label;
     in property <bool> session-paused;
     callback toggle-session-pause();
-    in property <int> streak-days;
-    in property <[ActivityDay]> week-days;
+
+    property <bool> search-open: false;
+
+    changed search-focus-tick => {
+        root.search-open = true;
+    }
 
     width: Theme.sidebar-w;
     background: Theme.panel;
@@ -48,43 +53,51 @@ export component SessionSidebar inherits Rectangle {
         padding: 10px;
         spacing: 8px;
 
-        // Brand strip + New Chat + Open Project icons
+        // Wordmark Header (`WiggleMark + Wiggle` left, Search icon + New chat icon right)
         HorizontalLayout {
-            height: 28px;
-            spacing: 6px;
+            height: 30px;
+            padding-left: 4px;
+            spacing: 7px;
             Rectangle {
                 width: 18px;
-                FreebuffMarkGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.accent; }
+                WiggleMarkGlyph { y: (parent.height - self.height) / 2; box: 15px; ink: Theme.text; }
             }
             Text {
                 text: "Wiggle";
                 color: Theme.text;
-                font-size: Theme.font-md;
+                font-size: Theme.font-lg;
                 font-weight: 600;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
             TopIconButton {
-                accessible-name: "Pick workspace";
+                accessible-name: "Search chats";
                 width: 26px; height: 26px;
-                clicked => { root.pick-project(); }
-                FolderPlusGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; }
+                active: root.search-open || root.query != "";
+                clicked => {
+                    root.search-open = !root.search-open;
+                    if !root.search-open && root.query != "" {
+                        root.query = "";
+                        root.query-changed("");
+                    }
+                }
+                SearchGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; }
             }
             TopIconButton {
                 accessible-name: "New session";
                 width: 26px; height: 26px;
-                clicked => { root.new-session(); }
+                clicked => { root.close-all-popovers(); root.new-session(); }
                 ComposeGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; }
             }
         }
 
-        // Search Filter Input
-        Rectangle {
+        // Collapsible Search Input (only shown when Search icon or Ctrl+F active)
+        if root.search-open || root.query != "" : Rectangle {
             height: 30px;
-            border-radius: 8px;
-            background: Theme.surface;
+            border-radius: 10px;
+            background: Theme.surface-2;
             border-width: 1px;
-            border-color: search-in.has-focus ? Theme.accent : Theme.line;
+            border-color: search-in.has-focus ? Theme.line-strong : Theme.matte-edge;
 
             HorizontalLayout {
                 padding-left: 8px;
@@ -103,7 +116,7 @@ export component SessionSidebar inherits Rectangle {
                         x: 0px;
                         width: parent.width;
                         height: parent.height;
-                        text: "Search chats...";
+                        text: "Filter threads...";
                         color: Theme.text-4;
                         font-size: Theme.font-base;
                         vertical-alignment: center;
@@ -134,55 +147,54 @@ export component SessionSidebar inherits Rectangle {
             }
         }
 
-        // Freebuff Sidebar Quick Actions
+        // Sidebar Quick Actions (clean borderless rows, zero Ctrl+N noise)
         VerticalLayout {
             spacing: 2px;
             // New chat action row
             Rectangle {
                 height: Theme.compact ? 28px : 30px;
-                border-radius: 7px;
+                border-radius: 9px;
                 background: nc-t.has-hover ? Theme.raised : transparent;
                 HorizontalLayout {
-                    padding-left: 8px; padding-right: 8px; spacing: 8px;
-                    Rectangle { width: 15px; ComposeGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.accent; } }
+                    padding-left: 8px; padding-right: 8px; spacing: 9px;
+                    Rectangle { width: 15px; ComposeGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; } }
                     Text { text: "New chat"; color: Theme.text; font-size: Theme.font-base; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; }
-                    Text { text: "Ctrl+N"; color: Theme.text-4; font-size: Theme.font-xs; vertical-alignment: center; }
                 }
-                nc-t := TouchArea { mouse-cursor: pointer; clicked => { root.new-session(); } }
+                nc-t := TouchArea { mouse-cursor: pointer; clicked => { root.close-all-popovers(); root.new-session(); } }
             }
             // New project action row
             Rectangle {
                 height: Theme.compact ? 28px : 30px;
-                border-radius: 7px;
+                border-radius: 9px;
                 background: np-t.has-hover ? Theme.raised : transparent;
                 HorizontalLayout {
-                    padding-left: 8px; padding-right: 8px; spacing: 8px;
-                    Rectangle { width: 15px; FolderGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-3; } }
-                    Text { text: "Switch project..."; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
+                    padding-left: 8px; padding-right: 8px; spacing: 9px;
+                    Rectangle { width: 15px; FolderPlusGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; } }
+                    Text { text: "New project"; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
                 }
                 np-t := TouchArea {
                     mouse-cursor: pointer;
                     clicked => { root.close-all-popovers(); root.project-picker-open = true; }
                 }
             }
-            // Daily hours row (Freebuff signature)
+            // Daily hours row (signature green rounded pill)
             Rectangle {
                 height: Theme.compact ? 28px : 30px;
-                border-radius: 7px;
+                border-radius: 9px;
                 background: dh-t.has-hover ? Theme.raised : transparent;
                 HorizontalLayout {
-                    padding-left: 8px; padding-right: 8px; spacing: 8px;
-                    Rectangle { width: 15px; ClockGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-3; } }
+                    padding-left: 8px; padding-right: 8px; spacing: 9px;
+                    Rectangle { width: 15px; ClockGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; } }
                     Text { text: "Daily hours"; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
                     Rectangle {
                         y: (parent.height - self.height) / 2;
                         height: 18px;
                         width: dh-val.preferred-width + 12px;
-                        border-radius: 5px;
-                        background: Theme.selection;
+                        border-radius: 6px;
+                        background: Theme.brand-soft;
                         dh-val := Text {
                             text: root.daily-hours-label;
-                            color: Theme.accent;
+                            color: Theme.on-accent;
                             font-size: Theme.font-xs;
                             font-weight: 600;
                             horizontal-alignment: center;
@@ -192,27 +204,33 @@ export component SessionSidebar inherits Rectangle {
                 }
                 dh-t := TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
+                    clicked => { root.close-all-popovers(); root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
                 }
             }
-            // Templates & Skills row
+            // Usage & quotas row
             Rectangle {
                 height: Theme.compact ? 28px : 30px;
-                border-radius: 7px;
-                background: skm-t.has-hover ? Theme.raised : transparent;
+                border-radius: 9px;
+                background: uq-t.has-hover ? Theme.raised : transparent;
                 HorizontalLayout {
-                    padding-left: 8px; padding-right: 8px; spacing: 8px;
-                    Rectangle { width: 15px; TemplatesGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-3; } }
-                    Text { text: "Commands & Skills"; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
+                    padding-left: 8px; padding-right: 8px; spacing: 9px;
+                    Rectangle { width: 15px; ActivityGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; } }
+                    Text { text: "Usage & quotas"; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
                 }
-                skm-t := TouchArea {
+                uq-t := TouchArea {
                     mouse-cursor: pointer;
-                    clicked => { root.aux-open = true; root.right-tab = 5; root.switch-right-tab(5); }
+                    clicked => { root.close-all-popovers(); root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
                 }
             }
         }
 
-        Rectangle { height: 1px; background: Theme.line; }
+        // Projects Section Label
+        Text {
+            text: "Projects";
+            color: Theme.text-3;
+            font-size: Theme.font-sm;
+            font-weight: 500;
+        }
 
         // Scrollable Multi-Project Sessions Tree
         Flickable {
@@ -227,10 +245,10 @@ export component SessionSidebar inherits Rectangle {
                 for grp in root.projects : VerticalLayout {
                     spacing: 2px;
 
-                    // Project Group Header Row
+                    // Project Group Header Row (clean Folder + Name, hover '+' new chat)
                     Rectangle {
                         height: 26px;
-                        border-radius: 6px;
+                        border-radius: 7px;
                         background: grp-t.has-hover ? Theme.surface-2 : transparent;
 
                         grp-t := TouchArea {
@@ -241,36 +259,25 @@ export component SessionSidebar inherits Rectangle {
                         HorizontalLayout {
                             padding-left: 6px;
                             padding-right: 4px;
-                            spacing: 6px;
+                            spacing: 7px;
 
-                            Text {
-                                text: grp.expanded ? "v" : ">";
-                                color: Theme.text-4;
-                                font-size: Theme.font-2xs;
-                                vertical-alignment: center;
-                            }
                             Rectangle {
                                 width: 14px;
-                                FolderGlyph { y: (parent.height - self.height) / 2; box: 13px; ink: grp.active ? Theme.accent : Theme.text-3; }
+                                FolderGlyph { y: (parent.height - self.height) / 2; box: 14px; ink: grp.active ? Theme.text : Theme.text-3; }
                             }
                             Text {
                                 text: grp.name;
                                 color: grp.active ? Theme.text : Theme.text-2;
                                 font-size: Theme.font-sm;
-                                font-weight: 600;
+                                font-weight: 500;
                                 vertical-alignment: center;
                                 overflow: elide;
                                 horizontal-stretch: 1;
                             }
-                            Text {
-                                text: grp.count + "";
-                                color: Theme.text-4;
-                                font-size: Theme.font-2xs;
-                                vertical-alignment: center;
-                            }
-                            // Per-project '+' New Chat button
+                            // Per-project '+' New Chat button (subtle on hover)
                             Rectangle {
                                 width: 20px;
+                                opacity: (grp-t.has-hover || grp-add.has-hover) ? 1.0 : 0.0;
                                 Rectangle {
                                     y: (parent.height - self.height) / 2;
                                     width: 20px; height: 20px; border-radius: 5px;
@@ -292,21 +299,21 @@ export component SessionSidebar inherits Rectangle {
 
                     // Child sessions in this project group
                     if grp.expanded : VerticalLayout {
-                        padding-left: 10px;
+                        padding-left: 12px;
                         spacing: 1px;
 
                         for sess in root.sessions : Rectangle {
                             visible: sess.cwd == grp.path || (grp.path == "" && sess.cwd == "");
                             height: (sess.cwd == grp.path || (grp.path == "" && sess.cwd == ""))
-                                ? (Theme.compact ? 28px : 32px)
+                                ? (Theme.compact ? 26px : 28px)
                                 : 0px;
                             clip: true;
-                            border-radius: 7px;
+                            border-radius: 9px;
                             background: sess.active
-                                ? Theme.raised
+                                ? Theme.selected-row
                                 : (s-t.has-hover ? Theme.surface-2 : transparent);
                             border-width: sess.active ? 1px : 0px;
-                            border-color: Theme.line;
+                            border-color: Theme.matte-edge;
 
                             s-t := TouchArea {
                                 mouse-cursor: pointer;
@@ -321,26 +328,6 @@ export component SessionSidebar inherits Rectangle {
                                 padding-left: 8px;
                                 padding-right: 4px;
                                 spacing: 6px;
-
-                                Rectangle {
-                                    width: 12px;
-                                    if !sess.running && sess.has-branch : ForkGlyph {
-                                        y: (parent.height - self.height) / 2;
-                                        box: 11px;
-                                        ink: sess.active ? Theme.accent : Theme.text-3;
-                                    }
-                                    if sess.running || !sess.has-branch : Rectangle {
-                                        x: 2px;
-                                        y: (parent.height - self.height) / 2;
-                                        width: 6px; height: 6px; border-radius: 3px;
-                                        background: sess.running
-                                            ? Theme.accent
-                                            : (sess.active ? Theme.text-2 : Theme.text-4);
-                                        opacity: sess.running && Theme.motion
-                                            ? (0.45 + 0.55 * abs(sin(animation-tick() / 600ms * 180deg)))
-                                            : 1.0;
-                                    }
-                                }
 
                                 if root.renaming-id == sess.id : Rectangle {
                                     horizontal-stretch: 1;
@@ -360,33 +347,48 @@ export component SessionSidebar inherits Rectangle {
                                     text: sess.name;
                                     color: sess.active ? Theme.text : Theme.text-2;
                                     font-size: Theme.font-base;
-                                    font-weight: sess.active ? 600 : 400;
+                                    font-weight: sess.active ? 500 : 400;
                                     vertical-alignment: center;
                                     overflow: elide;
                                     horizontal-stretch: 1;
                                 }
 
-                                if sess.meta != "" && !s-t.has-hover : Text {
-                                    text: sess.meta;
-                                    color: Theme.text-4;
-                                    font-size: Theme.font-xs;
-                                    vertical-alignment: center;
+                                if sess.running : Rectangle {
+                                    width: 12px;
+                                    Rectangle {
+                                        x: 3px;
+                                        y: (parent.height - self.height) / 2;
+                                        width: 6px; height: 6px; border-radius: 3px;
+                                        background: Theme.accent;
+                                        opacity: Theme.motion
+                                            ? (0.45 + 0.55 * abs(sin(animation-tick() / 600ms * 180deg)))
+                                            : 1.0;
+                                    }
+                                }
+
+                                if !sess.running && sess.has-branch && !s-t.has-hover : Rectangle {
+                                    width: 14px;
+                                    ForkGlyph {
+                                        y: (parent.height - self.height) / 2;
+                                        box: 12px;
+                                        ink: sess.active ? Theme.text-2 : Theme.text-3;
+                                    }
                                 }
 
                                 Rectangle {
-                                    width: (s-t.has-hover || sess.active || ren-t.has-hover || arc-t.has-hover || del-t.has-hover) && root.renaming-id != sess.id ? 60px : 0px;
+                                    width: (s-t.has-hover || ren-t.has-hover || arc-t.has-hover || del-t.has-hover) && root.renaming-id != sess.id ? 60px : 0px;
                                     clip: true;
                                     HorizontalLayout {
                                         spacing: 2px;
                                         Rectangle {
                                             y: (parent.height - self.height) / 2;
                                             width: 18px; height: 18px; border-radius: 4px;
-                                            background: ren-t.has-hover ? Theme.surface-3 : transparent;
+                                            background: ren-t.has-hover ? Theme.raised : transparent;
                                             PencilGlyph {
                                                 x: (parent.width - self.width) / 2;
                                                 y: (parent.height - self.height) / 2;
-                                                box: 10px;
-                                                ink: ren-t.has-hover ? Theme.text : Theme.text-4;
+                                                box: 11px;
+                                                ink: ren-t.has-hover ? Theme.text : Theme.text-3;
                                             }
                                             ren-t := TouchArea {
                                                 mouse-cursor: pointer;
@@ -399,12 +401,12 @@ export component SessionSidebar inherits Rectangle {
                                         Rectangle {
                                             y: (parent.height - self.height) / 2;
                                             width: 18px; height: 18px; border-radius: 4px;
-                                            background: arc-t.has-hover ? Theme.surface-3 : transparent;
+                                            background: arc-t.has-hover ? Theme.raised : transparent;
                                             FolderGlyph {
                                                 x: (parent.width - self.width) / 2;
                                                 y: (parent.height - self.height) / 2;
-                                                box: 10px;
-                                                ink: arc-t.has-hover ? Theme.warn : Theme.text-4;
+                                                box: 11px;
+                                                ink: arc-t.has-hover ? Theme.warn : Theme.text-3;
                                             }
                                             arc-t := TouchArea {
                                                 mouse-cursor: pointer;
@@ -414,12 +416,12 @@ export component SessionSidebar inherits Rectangle {
                                         Rectangle {
                                             y: (parent.height - self.height) / 2;
                                             width: 18px; height: 18px; border-radius: 4px;
-                                            background: del-t.has-hover ? Theme.surface-3 : transparent;
+                                            background: del-t.has-hover ? Theme.raised : transparent;
                                             XGlyph {
                                                 x: (parent.width - self.width) / 2;
                                                 y: (parent.height - self.height) / 2;
                                                 box: 10px; arm: 7px;
-                                                ink: del-t.has-hover ? Theme.danger : Theme.text-4;
+                                                ink: del-t.has-hover ? Theme.danger : Theme.text-3;
                                             }
                                             del-t := TouchArea {
                                                 mouse-cursor: pointer;
@@ -433,7 +435,7 @@ export component SessionSidebar inherits Rectangle {
                     }
                 }
 
-                // Archived Sessions Collapsible Drawer (Freebuff .sidebar-archive-view)
+                // Archived Sessions Collapsible Drawer
                 if root.archived-sessions.length > 0 : VerticalLayout {
                     spacing: 2px;
                     Rectangle { height: 4px; }
@@ -447,8 +449,12 @@ export component SessionSidebar inherits Rectangle {
                         }
                         HorizontalLayout {
                             padding-left: 6px; padding-right: 6px; spacing: 6px;
-                            Text { text: root.archive-expanded ? "v" : ">"; color: Theme.text-4; font-size: Theme.font-2xs; vertical-alignment: center; }
-                            Text { text: "Archived (" + root.archived-sessions.length + ")"; color: Theme.text-3; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                            Rectangle {
+                                width: 12px;
+                                if root.archive-expanded : ChevronDownGlyph { y: (parent.height - self.height) / 2; box: 10px; ink: Theme.text-3; }
+                                if !root.archive-expanded : ChevronRightGlyph { y: (parent.height - self.height) / 2; box: 10px; ink: Theme.text-3; }
+                            }
+                            Text { text: "Archived (" + root.archived-sessions.length + ")"; color: Theme.text-3; font-size: Theme.font-sm; font-weight: 500; vertical-alignment: center; horizontal-stretch: 1; }
                         }
                     }
                     if root.archive-expanded : VerticalLayout {
@@ -458,19 +464,26 @@ export component SessionSidebar inherits Rectangle {
                             height: 28px;
                             border-radius: 6px;
                             background: as-t.has-hover ? Theme.surface-2 : transparent;
-                            as-t := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.select-session(asess.id); }
-                            }
                             HorizontalLayout {
                                 padding-left: 8px; padding-right: 6px; spacing: 6px;
-                                Text { text: asess.name; color: Theme.text-3; font-size: Theme.font-sm; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                 Rectangle {
-                                    width: 50px;
+                                    horizontal-stretch: 1;
+                                    as-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.select-session(asess.id); }
+                                    }
+                                    Text { width: parent.width; height: parent.height; text: asess.name; color: Theme.text-3; font-size: Theme.font-sm; vertical-alignment: center; overflow: elide; }
+                                }
+                                Rectangle {
+                                    width: 52px;
                                     height: 20px;
                                     y: (parent.height - self.height) / 2;
                                     border-radius: 5px;
                                     background: rs-t.has-hover ? Theme.raised : transparent;
+                                    rs-t := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.toggle-archive-session(asess.id); }
+                                    }
                                     Text {
                                         text: "Restore";
                                         color: Theme.accent;
@@ -478,10 +491,6 @@ export component SessionSidebar inherits Rectangle {
                                         font-weight: 500;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
-                                    }
-                                    rs-t := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.toggle-archive-session(asess.id); }
                                     }
                                 }
                             }
@@ -491,23 +500,26 @@ export component SessionSidebar inherits Rectangle {
             }
         }
 
-        // Bottom Freebuff Status + Pause Control + Flame & 7-Day Streak Bar (unboxed hairline footer)
+        // Clean unboxed Session Remaining footer strip
         Rectangle {
             height: 1px;
             background: Theme.line;
         }
         Rectangle {
-            height: 68px;
+            height: 38px;
             border-radius: 8px;
             background: st-t.has-hover ? Theme.surface-2 : transparent;
 
             st-t := TouchArea {
                 mouse-cursor: pointer;
-                clicked => { root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
+                clicked => { root.close-all-popovers(); root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
             }
 
             VerticalLayout {
-                padding: 7px;
+                padding-left: 4px;
+                padding-right: 4px;
+                padding-top: 6px;
+                padding-bottom: 4px;
                 spacing: 6px;
 
                 HorizontalLayout {
@@ -523,9 +535,9 @@ export component SessionSidebar inherits Rectangle {
                     }
                     Text {
                         text: root.usage-remaining >= 0 ? root.usage-remaining + "%" : root.session-timer-label;
-                        color: root.session-paused ? Theme.warn : Theme.accent;
+                        color: root.session-paused ? Theme.warn : Theme.text;
                         font-size: Theme.font-sm;
-                        font-weight: 700;
+                        font-weight: 600;
                         vertical-alignment: center;
                     }
                     Rectangle {
@@ -540,7 +552,6 @@ export component SessionSidebar inherits Rectangle {
                     }
                 }
 
-                // Thin session bar
                 Rectangle {
                     height: 3px;
                     border-radius: 1.5px;
@@ -553,48 +564,6 @@ export component SessionSidebar inherits Rectangle {
                             : parent.width;
                         border-radius: 1.5px;
                         background: root.session-paused ? Theme.warn : Theme.accent;
-                    }
-                }
-
-                // Flame streak + 7-Day M T W T F S S streak indicators
-                HorizontalLayout {
-                    height: 20px;
-                    spacing: 3px;
-                    Rectangle {
-                        width: strk-row.preferred-width + 4px;
-                        strk-row := HorizontalLayout {
-                            spacing: 2px;
-                            Rectangle {
-                                width: 13px;
-                                FlameGlyph { y: (parent.height - self.height) / 2; box: 12px; ink: root.streak-days > 0 ? Theme.warn : Theme.text-4; }
-                            }
-                            Text {
-                                text: root.streak-days + "";
-                                color: root.streak-days > 0 ? Theme.text : Theme.text-4;
-                                font-size: Theme.font-xs;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-                    for d in root.week-days : Rectangle {
-                        horizontal-stretch: 1;
-                        height: 18px;
-                        y: (parent.height - self.height) / 2;
-                        border-radius: 4px;
-                        background: d.active
-                            ? Theme.selection
-                            : (d.today ? Theme.raised : Theme.panel);
-                        border-width: 1px;
-                        border-color: d.active ? Theme.accent : (d.today ? Theme.line-strong : Theme.line);
-                        Text {
-                            text: d.label;
-                            color: d.active ? Theme.accent : Theme.text-3;
-                            font-size: Theme.font-2xs;
-                            font-weight: d.active || d.today ? 700 : 500;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
                     }
                 }
             }

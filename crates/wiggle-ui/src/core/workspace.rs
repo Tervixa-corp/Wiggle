@@ -46,6 +46,7 @@ pub struct DirEntryItem {
 pub struct ChangedFileItem {
     pub path: String,
     pub status: String,
+    pub staged: bool,
     pub diff: String,
 }
 
@@ -206,16 +207,48 @@ pub fn read_file_preview(root: &Path, rel_path: &str) -> String {
     out
 }
 
-/// Collect git status + unified diff previews for modified/untracked files.
-pub fn git_changes(root: &Path) -> Vec<ChangedFileItem> {
+#[derive(Debug, Clone)]
+pub struct WorktreeEntry {
+    pub path: String,
+    pub name: String,
+    pub branch: String,
+    pub is_main: bool,
+}
+
+fn hidden_git(root: &Path) -> Command {
     let mut cmd = Command::new("git");
-    cmd.args(["status", "--porcelain"]).current_dir(root);
+    cmd.current_dir(root);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
-    let Ok(status_out) = cmd.output() else {
+    cmd
+}
+
+/// Parse one `git status --porcelain` line into `(status_code, clean_rel_path)`,
+/// resolving rename/copy arrows (`R  old -> new`) cleanly to `new`.
+pub fn parse_porcelain_entry(line: &str) -> Option<(String, String)> {
+    if line.len() < 4 {
+        return None;
+    }
+    let code = line[..2].trim().to_string();
+    let raw_path = line[3..].trim();
+    let dest = if let Some((_, after)) = raw_path.rsplit_once(" -> ") {
+        after.trim()
+    } else {
+        raw_path
+    };
+    let clean = dest.trim_matches('"').replace('\\', "/");
+    if clean.is_empty() || clean.starts_with(".scratch") || clean.starts_with("target") {
+        return None;
+    }
+    Some((if code.is_empty() { "M".to_string() } else { code }, clean))
+}
+
+/// Collect git status + unified diff previews for modified/untracked files.
+pub fn git_changes(root: &Path) -> Vec<ChangedFileItem> {
+    let Ok(status_out) = hidden_git(root).args(["status", "--porcelain"]).output() else {
         return Vec::new();
     };
     if !status_out.status.success() {
@@ -224,14 +257,11 @@ pub fn git_changes(root: &Path) -> Vec<ChangedFileItem> {
     let raw = String::from_utf8_lossy(&status_out.stdout);
     let mut items = Vec::new();
     for line in raw.lines().take(100) {
-        if line.len() < 4 {
+        let Some((code, path)) = parse_porcelain_entry(line) else {
             continue;
-        }
-        let code = line[..2].trim().to_string();
-        let path = line[3..].trim().trim_matches('"').to_string();
-        if path.starts_with(".scratch") || path.starts_with("target") {
-            continue;
-        }
+        };
+        let idx_byte = line.as_bytes().first().copied().unwrap_or(b' ');
+        let is_staged = idx_byte != b' ' && idx_byte != b'?';
         let diff = if code == "??" {
             let content = std::fs::read_to_string(root.join(&path)).unwrap_or_default();
             content
@@ -242,14 +272,9 @@ pub fn git_changes(root: &Path) -> Vec<ChangedFileItem> {
                 .join("\n")
         } else {
             let run_diff = |args: &[&str]| -> String {
-                let mut dcmd = Command::new("git");
-                dcmd.args(args).current_dir(root);
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    dcmd.creation_flags(0x0800_0000);
-                }
-                dcmd.output()
+                hidden_git(root)
+                    .args(args)
+                    .output()
                     .ok()
                     .map(|o| {
                         String::from_utf8_lossy(&o.stdout)
@@ -271,7 +296,8 @@ pub fn git_changes(root: &Path) -> Vec<ChangedFileItem> {
         };
         items.push(ChangedFileItem {
             path,
-            status: if code.is_empty() { "M".to_string() } else { code },
+            status: code,
+            staged: is_staged,
             diff,
         });
     }
@@ -509,28 +535,350 @@ pub fn git_create_worktree(root: &Path, name_hint: &str) -> Result<PathBuf, Stri
         .unwrap_or(1);
     let clean = if slug.is_empty() {
         format!("wt-{stamp}")
-    } else {
+    } else if root.join(".wiggle-worktrees").join(&slug).exists() {
         format!("{slug}-{stamp}")
+    } else {
+        slug
     };
     let wt_dir = root.join(".wiggle-worktrees").join(&clean);
     if let Some(parent) = wt_dir.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
     let branch_name = format!("wiggle/{clean}");
-    let mut cmd = Command::new("git");
-    cmd.args(["worktree", "add", "-b", &branch_name])
+    let out = hidden_git(root)
+        .args(["worktree", "add", "-b", &branch_name])
         .arg(&wt_dir)
-        .current_dir(root);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000);
-    }
-    let out = cmd.output().map_err(|e| e.to_string())?;
+        .output()
+        .map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
     Ok(wt_dir)
+}
+
+/// Create and checkout a new local branch (`git checkout -b <branch>`).
+pub fn git_checkout_new_branch(root: &Path, branch: &str) -> Result<String, String> {
+    let clean: String = branch
+        .trim()
+        .chars()
+        .filter(|c| !c.is_whitespace() && !c.is_control())
+        .collect();
+    if clean.is_empty() || clean.starts_with('-') {
+        return Err("Enter a valid branch name".into());
+    }
+    let out = hidden_git(root)
+        .args(["checkout", "-b", &clean])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(clean)
+    } else {
+        let msg = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if msg.is_empty() {
+            "Branch creation failed".into()
+        } else {
+            msg
+        })
+    }
+}
+
+/// Stage (`git add -- <rel>`) or unstage (`git reset HEAD -- <rel>`) one changed file.
+pub fn git_stage_file(root: &Path, rel_path: &str, stage: bool) -> Result<(), String> {
+    if safe_join(root, rel_path).is_none() {
+        return Err("Invalid file path".into());
+    }
+    let args: &[&str] = if stage {
+        &["add", "--", rel_path]
+    } else {
+        &["reset", "HEAD", "--", rel_path]
+    };
+    let out = hidden_git(root)
+        .args(args)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+/// Discard working tree changes on a tracked file or remove a confined untracked file.
+pub fn git_discard_file(root: &Path, rel_path: &str) -> Result<(), String> {
+    let Some(full) = safe_join(root, rel_path) else {
+        return Err("Invalid file path".into());
+    };
+    let tracked = hidden_git(root)
+        .args(["ls-files", "--error-unmatch", "--", rel_path])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false);
+    if !tracked {
+        if full.is_file() {
+            std::fs::remove_file(&full).map_err(|e| e.to_string())?;
+        }
+        return Ok(());
+    }
+    let _ = hidden_git(root).args(["reset", "HEAD", "--", rel_path]).output();
+    let out = hidden_git(root)
+        .args(["checkout", "--", rel_path])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+/// Commit staged files (`git commit -m <message>`).
+pub fn git_commit_staged(root: &Path, message: &str) -> Result<String, String> {
+    let msg = message.trim();
+    if msg.is_empty() {
+        return Err("Commit message is required".into());
+    }
+    let out = hidden_git(root)
+        .args(["commit", "-m", msg])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or("Committed").to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        Err(if !err.is_empty() { err } else { stdout })
+    }
+}
+
+/// List git worktrees in the repository via `git worktree list --porcelain`.
+pub fn git_worktrees(root: &Path) -> Vec<WorktreeEntry> {
+    let Ok(out) = hidden_git(root)
+        .args(["worktree", "list", "--porcelain"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut entries = Vec::new();
+    let mut cur_path: Option<String> = None;
+    let mut cur_branch = String::new();
+    for line in text.lines().chain(std::iter::once("")) {
+        let t = line.trim();
+        if t.is_empty() {
+            if let Some(p) = cur_path.take() {
+                let pb = PathBuf::from(&p);
+                let name = pb
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| p.clone());
+                let is_main = entries.is_empty();
+                entries.push(WorktreeEntry {
+                    path: p,
+                    name,
+                    branch: if cur_branch.is_empty() {
+                        "detached".into()
+                    } else {
+                        std::mem::take(&mut cur_branch)
+                    },
+                    is_main,
+                });
+            }
+            cur_branch.clear();
+            continue;
+        }
+        if let Some(rest) = t.strip_prefix("worktree ") {
+            cur_path = Some(rest.trim().to_string());
+        } else if let Some(rest) = t.strip_prefix("branch ") {
+            cur_branch = rest
+                .trim()
+                .strip_prefix("refs/heads/")
+                .unwrap_or(rest.trim())
+                .to_string();
+        }
+    }
+    entries
+}
+
+/// Remove a linked git worktree cleanly (`git worktree remove --force <path>`).
+pub fn git_remove_worktree(root: &Path, wt_path: &Path) -> Result<(), String> {
+    let entries = git_worktrees(root);
+    let canon_target = wt_path.canonicalize().unwrap_or_else(|_| wt_path.to_path_buf());
+    let Some(found) = entries.iter().find(|e| {
+        let p = Path::new(&e.path).canonicalize().unwrap_or_else(|_| PathBuf::from(&e.path));
+        p == canon_target
+    }) else {
+        return Err("Worktree not registered in this repository".into());
+    };
+    if found.is_main {
+        return Err("Cannot remove the main repository worktree".into());
+    }
+    let out = hidden_git(root)
+        .args(["worktree", "remove", "--force"])
+        .arg(wt_path)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+pub fn git_author_identity(root: &Path) -> (String, String) {
+    let read_key = |key: &str| -> String {
+        hidden_git(root)
+            .args(["config", "--get", key])
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .unwrap_or_default()
+    };
+    (read_key("user.name"), read_key("user.email"))
+}
+
+pub fn is_worktree_path(path: &Path) -> bool {
+    let norm = path.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
+    if norm.contains("/.wiggle-worktrees/") || norm.ends_with("/.wiggle-worktrees") {
+        return true;
+    }
+    hidden_git(path)
+        .args(["rev-parse", "--git-dir"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .replace('\\', "/")
+                .contains("/worktrees/")
+        })
+        .unwrap_or(false)
+}
+
+pub fn read_repo_instructions(root: &Path) -> Option<(String, String)> {
+    for name in ["WIGGLE.md", "AGENTS.md", "CLAUDE.md"] {
+        let p = root.join(name);
+        if p.is_file() {
+            if let Ok(text) = std::fs::read_to_string(&p) {
+                return Some((name.to_string(), text));
+            }
+        }
+    }
+    None
+}
+
+pub fn write_repo_instructions(root: &Path, filename: &str, content: &str) -> Result<(), String> {
+    let clean = match filename.trim() {
+        "WIGGLE.md" | "AGENTS.md" | "CLAUDE.md" => filename.trim(),
+        _ => "WIGGLE.md",
+    };
+    let Some(full) = safe_join(root, clean) else {
+        return Err("Invalid instructions filename".into());
+    };
+    std::fs::write(&full, content).map_err(|e| e.to_string())
+}
+
+pub fn open_workspace_preview_target(root: &Path, target: &str) -> Result<(), String> {
+    let trimmed = target.trim();
+    if trimmed.contains("://") {
+        return open_external_target(trimmed);
+    }
+    if let Some(joined) = safe_join(root, trimmed) {
+        let ext = joined
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(ext.as_str(), "html" | "htm") && joined.is_file() {
+            return shell_open(&joined);
+        }
+        if joined.exists() {
+            open_in_explorer(&joined);
+            return Ok(());
+        }
+    }
+    open_external_target(trimmed)
+}
+
+fn decode_base64(input: &str) -> Result<Vec<u8>, String> {
+    let clean = input.trim();
+    let mut out = Vec::with_capacity((clean.len() * 3) / 4);
+    let mut val = 0u32;
+    let mut bits = -8i32;
+    for b in clean.bytes() {
+        if b.is_ascii_whitespace() {
+            continue;
+        }
+        if b == b'=' {
+            break;
+        }
+        let digit = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return Err("Invalid base64 image payload".into()),
+        };
+        val = (val << 6) | (digit as u32);
+        bits += 6;
+        if bits >= 0 {
+            out.push(((val >> bits) & 0xff) as u8);
+            bits -= 8;
+        }
+    }
+    Ok(out)
+}
+
+pub fn save_pasted_image(name: &str, data_url_or_b64: &str) -> Result<PathBuf, String> {
+    let trimmed = data_url_or_b64.trim();
+    let (ext, b64) = if let Some((hdr, body)) = trimmed.split_once(";base64,") {
+        let e = if hdr.contains("jpeg") || hdr.contains("jpg") {
+            "jpg"
+        } else if hdr.contains("webp") {
+            "webp"
+        } else if hdr.contains("gif") {
+            "gif"
+        } else {
+            "png"
+        };
+        (e, body)
+    } else {
+        let e = Path::new(name)
+            .extension()
+            .and_then(|x| x.to_str())
+            .filter(|x| matches!(x.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif"))
+            .unwrap_or("png");
+        (e, trimmed)
+    };
+    let bytes = decode_base64(b64)?;
+    if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
+        return Err("Pasted image must be between 1 byte and 8 MiB".into());
+    }
+    let dir = std::env::temp_dir().join("wiggle-pastes");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(1);
+    let safe_stem: String = Path::new(name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "paste".into())
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+        .collect();
+    let stem = if safe_stem.trim_matches('-').is_empty() {
+        "clipboard".to_string()
+    } else {
+        safe_stem
+    };
+    let path = dir.join(format!("{stem}-{stamp}.{ext}"));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path)
 }
 
 /// Create a new empty file at `rel_path` inside `root` (and parent dirs).
@@ -739,29 +1087,81 @@ pub fn find_preview_targets(root: &Path, terminal_texts: &[String]) -> Vec<(Stri
     out.into_iter().take(6).collect()
 }
 
-/// Open a native Windows folder picker dialog (runs on a background thread).
+#[cfg(windows)]
+fn run_explorer_dialog(initial: &Path, pick_folders: bool, title: &str) -> Option<PathBuf> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
+    };
+    use windows::Win32::UI::Shell::{
+        FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName,
+        FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_NOCHANGEDIR, FOS_PATHMUSTEXIST,
+        FOS_PICKFOLDERS, SIGDN_FILESYSPATH,
+    };
+
+    unsafe {
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+        let need_uninit = hr.is_ok();
+        let result = (|| -> Option<PathBuf> {
+            let dialog: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            let mut opts = dialog.GetOptions().ok()?;
+            opts |= FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST;
+            if pick_folders {
+                opts |= FOS_PICKFOLDERS;
+            } else {
+                opts |= FOS_FILEMUSTEXIST;
+            }
+            dialog.SetOptions(opts).ok()?;
+
+            let title_h = HSTRING::from(title);
+            let _ = dialog.SetTitle(&title_h);
+
+            if initial.is_dir() {
+                let wide: Vec<u16> = initial
+                    .as_os_str()
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                if let Ok(folder_item) =
+                    SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide.as_ptr()), None)
+                {
+                    let _ = dialog.SetFolder(&folder_item);
+                }
+            }
+
+            if dialog.Show(HWND::default()).is_err() {
+                return None;
+            }
+            let item = dialog.GetResult().ok()?;
+            let raw_path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let mut len = 0usize;
+            while *raw_path.0.add(len) != 0 {
+                len += 1;
+            }
+            let slice = std::slice::from_raw_parts(raw_path.0, len);
+            let path = PathBuf::from(OsString::from_wide(slice));
+            CoTaskMemFree(Some(raw_path.0 as *const _));
+            Some(path)
+        })();
+
+        if need_uninit {
+            CoUninitialize();
+        }
+        result
+    }
+}
+
+/// Open a native Windows Explorer folder picker dialog (runs on a background thread).
 pub fn pick_folder(initial: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        let escaped = initial.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "Add-Type -AssemblyName System.Windows.Forms; \
-             $d = New-Object System.Windows.Forms.FolderBrowserDialog; \
-             $d.Description = 'Select project workspace folder'; \
-             $d.SelectedPath = '{escaped}'; \
-             if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.SelectedPath }}"
-        );
-        let out = Command::new("powershell")
-            .args(["-NoProfile", "-STA", "-Command", &script])
-            .output()
-            .ok()?;
-        let selected = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if selected.is_empty() {
-            None
-        } else {
-            let p = PathBuf::from(selected);
-            p.is_dir().then_some(p)
-        }
+        let p = run_explorer_dialog(initial, true, "Select project workspace folder")?;
+        p.is_dir().then_some(p)
     }
     #[cfg(not(windows))]
     {
@@ -770,29 +1170,12 @@ pub fn pick_folder(initial: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Open a native Windows file picker dialog to attach a file (runs on a background thread).
+/// Open a native Windows Explorer file picker dialog to attach a file (runs on a background thread).
 pub fn pick_file(initial: &Path) -> Option<PathBuf> {
     #[cfg(windows)]
     {
-        let escaped = initial.to_string_lossy().replace('\'', "''");
-        let script = format!(
-            "Add-Type -AssemblyName System.Windows.Forms; \
-             $d = New-Object System.Windows.Forms.OpenFileDialog; \
-             $d.InitialDirectory = '{escaped}'; \
-             $d.Title = 'Attach file to prompt'; \
-             if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.FileName }}"
-        );
-        let out = Command::new("powershell")
-            .args(["-NoProfile", "-STA", "-Command", &script])
-            .output()
-            .ok()?;
-        let selected = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        if selected.is_empty() {
-            None
-        } else {
-            let p = PathBuf::from(selected);
-            p.is_file().then_some(p)
-        }
+        let p = run_explorer_dialog(initial, false, "Attach file to prompt")?;
+        p.is_file().then_some(p)
     }
     #[cfg(not(windows))]
     {
@@ -838,5 +1221,24 @@ mod tests {
             extract_cwd_marker("__WIGGLE_CWD__=C:\\work\\sub"),
             Some(PathBuf::from("C:\\work\\sub"))
         );
+    }
+
+    #[test]
+    fn parses_git_porcelain_renames_and_saves_pasted_png() {
+        assert_eq!(
+            parse_porcelain_entry("R  \"old\\path.rs\" -> \"src/new name.rs\""),
+            Some(("R".to_string(), "src/new name.rs".to_string()))
+        );
+        assert_eq!(parse_porcelain_entry("?? target/debug/app.exe"), None);
+        assert_eq!(parse_porcelain_entry(" M src/main.rs"), Some(("M".to_string(), "src/main.rs".to_string())));
+
+        // 1x1 transparent PNG base64
+        let data_url = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+        let saved = save_pasted_image("clip", data_url).expect("save pasted png");
+        assert!(saved.is_file());
+        assert_eq!(saved.extension().and_then(|e| e.to_str()), Some("png"));
+        let bytes = std::fs::read(&saved).expect("read pasted png");
+        assert!(bytes.starts_with(b"\x89PNG"));
+        let _ = std::fs::remove_file(saved);
     }
 }

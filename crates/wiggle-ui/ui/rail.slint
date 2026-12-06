@@ -31,7 +31,7 @@ export component PrimaryRail inherits Rectangle {
         spacing: 6px;
         alignment: space-between;
 
-        // Top rail group
+        // Top rail group: Home, Open workspace, Files, Plugins, Rewards, Settings
         VerticalLayout {
             spacing: 4px;
             alignment: center;
@@ -42,7 +42,7 @@ export component PrimaryRail inherits Rectangle {
                     accessible-name: "Home";
                     active: !root.settings-open && root.items.length == 0;
                     clicked => { root.settings-open = false; root.close-all-popovers(); root.go-home(); }
-                    HomeGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: Theme.text-2; }
+                    HomeGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: !root.settings-open && root.items.length == 0 ? Theme.text : Theme.text-2; }
                 }
             }
             HorizontalLayout {
@@ -65,6 +65,7 @@ export component PrimaryRail inherits Rectangle {
                     active: !root.settings-open && root.aux-open && root.right-tab == 1;
                     clicked => {
                         root.settings-open = false;
+                        root.close-all-popovers();
                         root.aux-open = true;
                         root.right-tab = 1;
                         root.switch-right-tab(1);
@@ -79,6 +80,7 @@ export component PrimaryRail inherits Rectangle {
                     active: !root.settings-open && root.aux-open && root.right-tab == 5;
                     clicked => {
                         root.settings-open = false;
+                        root.close-all-popovers();
                         root.aux-open = true;
                         root.right-tab = 5;
                         root.switch-right-tab(5);
@@ -93,6 +95,7 @@ export component PrimaryRail inherits Rectangle {
                     active: !root.settings-open && root.aux-open && root.right-tab == 4;
                     clicked => {
                         root.settings-open = false;
+                        root.close-all-popovers();
                         root.aux-open = true;
                         root.right-tab = 4;
                         root.switch-right-tab(4);
@@ -100,9 +103,21 @@ export component PrimaryRail inherits Rectangle {
                     GiftGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.aux-open && root.right-tab == 4 ? Theme.accent : Theme.text-2; }
                 }
             }
+            HorizontalLayout {
+                alignment: center;
+                RailButton {
+                    accessible-name: "Settings";
+                    active: root.settings-open;
+                    clicked => {
+                        root.close-all-popovers();
+                        root.settings-open = !root.settings-open;
+                    }
+                    GearGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.settings-open ? Theme.text : Theme.text-2; }
+                }
+            }
         }
 
-        // Bottom rail group (Notifications, Help ?, Settings Gear, Account Avatar)
+        // Bottom rail group: Notifications, Help ?, Account rounded square avatar
         VerticalLayout {
             spacing: 4px;
 
@@ -143,18 +158,6 @@ export component PrimaryRail inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 RailButton {
-                    accessible-name: "Settings";
-                    active: root.settings-open;
-                    clicked => {
-                        root.close-all-popovers();
-                        root.settings-open = !root.settings-open;
-                    }
-                    GearGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 16px; ink: root.settings-open ? Theme.accent : Theme.text-2; }
-                }
-            }
-            HorizontalLayout {
-                alignment: center;
-                RailButton {
                     accessible-name: "Account";
                     active: root.account-open;
                     clicked => {
@@ -168,17 +171,17 @@ export component PrimaryRail inherits Rectangle {
                     Rectangle {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
-                        width: 24px;
-                        height: 24px;
-                        border-radius: 12px;
-                        background: Theme.selection;
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 9px;
+                        background: Theme.raised;
                         border-width: 1px;
-                        border-color: Theme.accent;
+                        border-color: root.account-open ? Theme.accent : Theme.matte-edge;
                         Text {
-                            text: "TW";
-                            color: Theme.accent;
-                            font-size: Theme.font-2xs;
-                            font-weight: 700;
+                            text: "W";
+                            color: Theme.text;
+                            font-size: Theme.font-sm;
+                            font-weight: 600;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }

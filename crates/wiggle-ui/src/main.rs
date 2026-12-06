@@ -1,8 +1,10 @@
-//! Tervixa Wiggle — Freebuff Desktop UI powered by OpenCode ACP.
+//! Tervixa Wiggle — Desktop AI Workbench powered behind the scenes by OpenCode ACP.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-slint::include_modules!();
+mod assets;
+mod ui_model;
+pub use ui_model::*;
 
 mod core;
 mod engine;
@@ -24,7 +26,7 @@ use std::time::{Duration, Instant};
 /// it has been superseded and skip the filesystem scan entirely.
 static FILE_SEARCH_GEN: AtomicU64 = AtomicU64::new(0);
 
-use slint::{Brush, Color, ComponentHandle, ModelRc, VecModel};
+// Bridge types re-exported above via `pub use ui_model::*`
 
 use crate::engine::acp::{
     ConfigOptionItem, EngineEvent, PermissionChoice, PermissionOption, SessionConfigState,
@@ -39,6 +41,7 @@ struct TranscriptBlock {
     kind: i32,
     title: String,
     subtitle: String,
+    file_path: String,
     body: String,
     expanded: bool,
     running: bool,
@@ -46,6 +49,16 @@ struct TranscriptBlock {
     diff_added: i32,
     diff_removed: i32,
     turn_id: i32,
+}
+
+#[derive(Debug, Clone)]
+struct NotificationItem {
+    id: String,
+    title: String,
+    detail: String,
+    kind: String,
+    time: String,
+    unread: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -119,11 +132,18 @@ enum BgTaskEvent {
         output: String,
         next_cwd: Option<PathBuf>,
     },
-    ChangesLoaded(Vec<core::workspace::ChangedFileItem>),
+    ChangesLoaded {
+        root: PathBuf,
+        items: Vec<core::workspace::ChangedFileItem>,
+    },
     GitInfo {
         root: PathBuf,
         branch: String,
         branches: Vec<String>,
+        worktrees: Vec<core::workspace::WorktreeEntry>,
+        is_worktree: bool,
+        git_author: String,
+        repo_instructions: Option<(String, String)>,
     },
     FileMatches {
         root: PathBuf,
@@ -135,52 +155,178 @@ enum BgTaskEvent {
         providers: Vec<core::opencode_info::ProviderInfo>,
         mcp: Vec<core::opencode_info::McpServerInfo>,
         skills: Vec<core::opencode_info::SkillInfo>,
+        engine_version: String,
+        npx_available: bool,
     },
+}
+
+struct SessionRuntime {
+    session_key: String,
+    cwd: PathBuf,
+    engine: Option<engine::worker::EngineWorker>,
+    engine_info_label: String,
+    is_remote_bound: bool,
+    supports_steering: bool,
+    config: SessionConfigState,
+    slash_commands: Vec<SlashCommandInfo>,
+    turns: TurnQueue,
+    permissions: VecDeque<PendingPermission>,
+    blocks: Vec<TranscriptBlock>,
+    compacted_block_offset: usize,
+    active_working_id: Option<String>,
+    current_turn_id: i32,
+    turn_started_at: Option<Instant>,
+    finished_runs: i32,
+    last_turn_tokens: u64,
+    cached_read_tokens: u64,
+    reasoning_tokens: u64,
+    context_window_tokens: u64,
+    usage_cost_label: String,
+    last_error: String,
+    compacting_turn: bool,
+    compacted_since_turn: i32,
+    last_user_prompt: String,
+    session_stopped_banner: bool,
+    block_feedback: BTreeMap<String, i32>,
+    diff_comments: Vec<(String, String)>,
+    attachments: Vec<PathBuf>,
+    collapsed_turns: HashSet<i32>,
+    expanded_tool_groups: HashSet<String>,
+    expanded_diff_files: HashSet<String>,
+    snapshots: core::snapshots::TurnSnapshotTracker,
+    terminal_entries: Vec<TerminalEntry>,
+    todos: Vec<core::usage::TodoItem>,
+    replaying: bool,
+    replay_clear_pending: bool,
+}
+
+impl SessionRuntime {
+    fn new(session_key: String, cwd: PathBuf, is_remote_bound: bool) -> Self {
+        Self {
+            session_key,
+            cwd,
+            engine: None,
+            engine_info_label: "Wiggle ACP".to_string(),
+            is_remote_bound,
+            supports_steering: false,
+            config: SessionConfigState::default(),
+            slash_commands: Vec::new(),
+            turns: TurnQueue::default(),
+            permissions: VecDeque::new(),
+            blocks: Vec::new(),
+            compacted_block_offset: 0,
+            active_working_id: None,
+            current_turn_id: 0,
+            turn_started_at: None,
+            finished_runs: 0,
+            last_turn_tokens: 0,
+            cached_read_tokens: 0,
+            reasoning_tokens: 0,
+            context_window_tokens: 0,
+            usage_cost_label: String::new(),
+            last_error: String::new(),
+            compacting_turn: false,
+            compacted_since_turn: -1,
+            last_user_prompt: String::new(),
+            session_stopped_banner: false,
+            block_feedback: BTreeMap::new(),
+            diff_comments: Vec::new(),
+            attachments: Vec::new(),
+            collapsed_turns: HashSet::new(),
+            expanded_tool_groups: HashSet::new(),
+            expanded_diff_files: HashSet::new(),
+            snapshots: core::snapshots::TurnSnapshotTracker::default(),
+            terminal_entries: Vec::new(),
+            todos: Vec::new(),
+            replaying: false,
+            replay_clear_pending: false,
+        }
+    }
+
+    fn remote_session_id(&self) -> Option<&str> {
+        if self.is_remote_bound && !self.session_key.trim().is_empty() {
+            Some(self.session_key.as_str())
+        } else {
+            None
+        }
+    }
+
+    fn restore_local_blocks(&mut self, session: &core::sessions::Session) {
+        let restored: Vec<TranscriptBlock> = session
+            .load_blocks()
+            .into_iter()
+            .map(|sb| TranscriptBlock {
+                id: sb.id,
+                kind: sb.kind,
+                title: sb.title,
+                subtitle: sb.subtitle,
+                file_path: sb.file_path,
+                body: sb.body,
+                expanded: sb.kind != 2,
+                running: false,
+                failed: sb.failed,
+                diff_added: sb.diff_added,
+                diff_removed: sb.diff_removed,
+                turn_id: sb.turn_id,
+            })
+            .collect();
+        let max_tid = restored.iter().map(|b| b.turn_id).max().unwrap_or(0);
+        for b in &restored {
+            if b.kind == 1 && !b.running && b.turn_id > 0 {
+                self.collapsed_turns.insert(b.turn_id);
+            }
+        }
+        self.blocks = restored;
+        self.current_turn_id = max_tid;
+    }
+
+    fn tokens_summary(&self) -> String {
+        if self.last_turn_tokens == 0 {
+            return String::new();
+        }
+        let mut parts = if self.context_window_tokens > 0 {
+            vec![format!(
+                "Context: {} / {}",
+                self.last_turn_tokens, self.context_window_tokens
+            )]
+        } else {
+            vec![format!("{} tokens", self.last_turn_tokens)]
+        };
+        if self.cached_read_tokens > 0 {
+            parts.push(format!("{} cached", self.cached_read_tokens));
+        }
+        if self.reasoning_tokens > 0 {
+            parts.push(format!("{} reason", self.reasoning_tokens));
+        }
+        if !self.usage_cost_label.is_empty() {
+            parts.push(self.usage_cost_label.clone());
+        }
+        parts.join(" · ")
+    }
 }
 
 struct App {
     settings: core::settings::Settings,
     store: core::sessions::SessionStore,
     active: usize,
-    active_session_id: Option<String>,
-    pending_local_session_id: Option<String>,
+    active_key: String,
+    runtimes: BTreeMap<String, SessionRuntime>,
     open_tab_ids: Vec<String>,
     nav_history: Vec<String>,
     nav_cursor: usize,
     collapsed_projects: HashSet<String>,
-    collapsed_turns: HashSet<i32>,
     query: String,
     renaming: i32,
-    blocks: Vec<TranscriptBlock>,
-    compacted_block_offset: usize,
-    active_working_id: Option<String>,
-    current_turn_id: i32,
-    turn_started_at: Option<Instant>,
     work_seq: u64,
-    finished_runs: i32,
-    last_turn_tokens: u64,
-    last_error: String,
-    compacting_turn: bool,
-    compacted_since_turn: i32,
-    last_user_prompt: String,
-    session_stopped_banner: bool,
     session_paused: bool,
     daily_active_secs: u64,
     last_tick_at: Instant,
     last_daily_save_secs: u64,
-    block_feedback: BTreeMap<String, i32>,
-    diff_comments: Vec<(String, String)>,
-    expanded_tool_groups: HashSet<String>,
-    engine: Option<engine::worker::EngineWorker>,
-    turns: TurnQueue,
-    permissions: VecDeque<PendingPermission>,
-    config: SessionConfigState,
-    slash_commands: Vec<SlashCommandInfo>,
-    attachments: Vec<PathBuf>,
     model_query: String,
     free_only: bool,
     current_rel_dir: String,
     file_filter: String,
+    changes_filter: String,
     selected_file_path: String,
     selected_file_preview: String,
     changed_files: Vec<core::workspace::ChangedFileItem>,
@@ -193,52 +339,286 @@ struct App {
     transcript_fingerprint: Cell<Option<u64>>,
     selected_diff_path: String,
     selected_diff_text: String,
-    terminal_entries: Vec<TerminalEntry>,
     providers: Vec<core::opencode_info::ProviderInfo>,
     mcp_servers: Vec<core::opencode_info::McpServerInfo>,
     skills: Vec<core::opencode_info::SkillInfo>,
-    todos: Vec<core::usage::TodoItem>,
     right_tab: i32,
+    open_right_tabs: Vec<i32>,
     aux_open: bool,
     is_dictating: bool,
-    snapshots: core::snapshots::TurnSnapshotTracker,
     shell_cwd: PathBuf,
     shell_pid: std::sync::Arc<std::sync::Mutex<Option<u32>>>,
     shell_history: Vec<String>,
     shell_hist_idx: usize,
     prompt_history: Vec<String>,
     prompt_hist_idx: usize,
-    expanded_diff_files: HashSet<String>,
-    usage_cost_label: String,
-    cached_read_tokens: u64,
-    reasoning_tokens: u64,
+    pty_session: Option<core::pty::PtySession>,
+    pty_rx: Option<Receiver<core::pty::PtyEvent>>,
+    pty_output: String,
+    pty_running: bool,
+    stderr_log: VecDeque<String>,
+    notifications: VecDeque<NotificationItem>,
+    unread_sessions: HashSet<String>,
+    git_worktrees: Vec<core::workspace::WorktreeEntry>,
+    is_worktree: bool,
+    git_author: String,
+    engine_bin_path: String,
+    repo_instructions_file: String,
+    repo_instructions_text: String,
+    settings_query: String,
     bg_tx: Sender<BgTaskEvent>,
     bg_rx: Receiver<BgTaskEvent>,
-    replaying: bool,
 }
 
 impl App {
-    fn save_active_local_blocks(&mut self) {
-        if let Some(session) = self.store.sessions.get_mut(self.active) {
-            if !session.is_opencode {
-                let stored: Vec<core::sessions::StoredBlock> = self
-                    .blocks
-                    .iter()
-                    .map(|b| core::sessions::StoredBlock {
-                        id: b.id.clone(),
-                        kind: b.kind,
-                        title: b.title.clone(),
-                        subtitle: b.subtitle.clone(),
-                        body: b.body.clone(),
-                        failed: b.failed,
-                        diff_added: b.diff_added,
-                        diff_removed: b.diff_removed,
-                        turn_id: b.turn_id,
-                    })
-                    .collect();
-                session.store_blocks(&stored);
+    fn active_rt(&self) -> &SessionRuntime {
+        self.runtimes
+            .get(&self.active_key)
+            .expect("active session runtime must exist")
+    }
+
+    fn active_rt_mut(&mut self) -> &mut SessionRuntime {
+        if !self.runtimes.contains_key(&self.active_key) {
+            let key = if self.active_key.trim().is_empty() {
+                "boot".to_string()
+            } else {
+                self.active_key.clone()
+            };
+            self.active_key = key.clone();
+            let ws = self.settings.workspace();
+            self.runtimes
+                .insert(key.clone(), SessionRuntime::new(key, ws, false));
+        }
+        self.runtimes
+            .get_mut(&self.active_key)
+            .expect("active session runtime inserted")
+    }
+
+    fn runtime(&self, key: &str) -> Option<&SessionRuntime> {
+        self.runtimes.get(key)
+    }
+
+    fn runtime_mut(&mut self, key: &str) -> Option<&mut SessionRuntime> {
+        self.runtimes.get_mut(key)
+    }
+
+    fn active_session_id(&self) -> Option<&str> {
+        self.runtime(&self.active_key)
+            .and_then(|rt| rt.remote_session_id())
+    }
+
+    fn session_label(&self, key: &str) -> String {
+        self.store
+            .sessions
+            .iter()
+            .find(|s| s.id == key)
+            .map(|s| s.name.clone())
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or_else(|| "Chat".to_string())
+    }
+
+    fn is_session_running(&self, id: &str) -> bool {
+        self.runtimes.get(id).is_some_and(|rt| rt.turns.active)
+    }
+
+    fn session_has_error(&self, id: &str) -> bool {
+        self.runtimes
+            .get(id)
+            .is_some_and(|rt| !rt.last_error.is_empty())
+    }
+
+    fn protected_session_ids(&self) -> HashSet<String> {
+        let mut protected: HashSet<String> = self.open_tab_ids.iter().cloned().collect();
+        if !self.active_key.is_empty() {
+            protected.insert(self.active_key.clone());
+        }
+        for (k, rt) in &self.runtimes {
+            if rt.turns.active || !rt.permissions.is_empty() || rt.engine.is_some() {
+                protected.insert(k.clone());
             }
         }
+        protected
+    }
+
+    fn reconcile_active_index(&mut self) {
+        if let Some(pos) = self
+            .store
+            .sessions
+            .iter()
+            .position(|s| s.id == self.active_key)
+        {
+            self.active = pos;
+        } else if self.active >= self.store.sessions.len() {
+            self.active = self.store.sessions.len().saturating_sub(1);
+        }
+    }
+
+    fn ensure_runtime_for_session(&mut self, idx: usize) -> String {
+        let Some(sess) = self.store.sessions.get(idx).cloned() else {
+            return self.active_key.clone();
+        };
+        let sid = sess.id.clone();
+        if !self.runtimes.contains_key(&sid) {
+            let ws = PathBuf::from(self.normalized_session_cwd(&sess));
+            let mut rt = SessionRuntime::new(sid.clone(), ws, sess.is_opencode);
+            rt.restore_local_blocks(&sess);
+            self.runtimes.insert(sid.clone(), rt);
+        }
+        sid
+    }
+
+    fn migrate_session_key(&mut self, old_key: &str, new_key: &str, cwd: &str) {
+        if old_key == new_key {
+            if let Some(rt) = self.runtimes.get_mut(new_key) {
+                rt.is_remote_bound = true;
+            }
+            if let Some(sess) = self.store.sessions.iter_mut().find(|s| s.id == new_key) {
+                sess.is_opencode = true;
+                if !cwd.is_empty() {
+                    sess.cwd = cwd.to_string();
+                }
+            }
+            self.reconcile_active_index();
+            return;
+        }
+
+        // If `SessionsListed` already created a placeholder row with `new_key`,
+        // fold any metadata cleanly and keep our slot's runtime without duplicates.
+        if let Some(existing_idx) = self.store.sessions.iter().position(|s| s.id == new_key) {
+            let existing = self.store.sessions[existing_idx].clone();
+            if let Some(old_pos) = self.store.sessions.iter().position(|s| s.id == old_key) {
+                self.store.sessions[old_pos].id = new_key.to_string();
+                self.store.sessions[old_pos].is_opencode = true;
+                if !cwd.is_empty() {
+                    self.store.sessions[old_pos].cwd = cwd.to_string();
+                }
+                if self.store.sessions[old_pos].name == "New chat"
+                    && !existing.name.trim().is_empty()
+                {
+                    self.store.sessions[old_pos].name = existing.name;
+                }
+                self.store.sessions.remove(existing_idx);
+            }
+        } else if let Some(old_pos) = self.store.sessions.iter().position(|s| s.id == old_key) {
+            self.store.sessions[old_pos].id = new_key.to_string();
+            self.store.sessions[old_pos].is_opencode = true;
+            if !cwd.is_empty() {
+                self.store.sessions[old_pos].cwd = cwd.to_string();
+            }
+        } else {
+            let protected = self.protected_session_ids();
+            self.store
+                .upsert_opencode_protected(new_key, "New chat", cwd, 0, &protected);
+        }
+
+        let mut seen_tabs = HashSet::new();
+        for tab in &mut self.open_tab_ids {
+            if tab == old_key {
+                *tab = new_key.to_string();
+            }
+        }
+        self.open_tab_ids.retain(|id| seen_tabs.insert(id.clone()));
+
+        for hist in &mut self.nav_history {
+            if hist == old_key {
+                *hist = new_key.to_string();
+            }
+        }
+
+        if self.unread_sessions.remove(old_key) {
+            self.unread_sessions.insert(new_key.to_string());
+        }
+
+        if let Some(mut rt) = self.runtimes.remove(old_key) {
+            rt.session_key = new_key.to_string();
+            rt.is_remote_bound = true;
+            if !cwd.is_empty() {
+                let p = PathBuf::from(cwd);
+                if p.is_dir() {
+                    rt.cwd = p;
+                }
+            }
+            self.runtimes.insert(new_key.to_string(), rt);
+        }
+
+        if self.active_key == old_key {
+            self.active_key = new_key.to_string();
+        }
+        self.reconcile_active_index();
+    }
+
+    fn shutdown_all_engines(&mut self) {
+        for rt in self.runtimes.values_mut() {
+            rt.engine = None;
+        }
+    }
+
+    fn save_local_blocks_for(&mut self, key: &str) {
+        let blocks_opt = self.runtimes.get(key).map(|rt| {
+            rt.blocks
+                .iter()
+                .map(|b| core::sessions::StoredBlock {
+                    id: b.id.clone(),
+                    kind: b.kind,
+                    title: b.title.clone(),
+                    subtitle: b.subtitle.clone(),
+                    file_path: b.file_path.clone(),
+                    body: b.body.clone(),
+                    failed: b.failed,
+                    diff_added: b.diff_added,
+                    diff_removed: b.diff_removed,
+                    turn_id: b.turn_id,
+                })
+                .collect::<Vec<_>>()
+        });
+        if let Some(stored) = blocks_opt {
+            if let Some(session) = self.store.sessions.iter_mut().find(|s| s.id == key) {
+                if !session.is_opencode || !stored.is_empty() {
+                    session.store_blocks(&stored);
+                }
+            }
+        }
+    }
+
+    fn save_active_local_blocks(&mut self) {
+        let key = self.active_key.clone();
+        self.save_local_blocks_for(&key);
+    }
+
+    fn push_notification(&mut self, title: &str, detail: &str, kind: &str) {
+        self.work_seq += 1;
+        let id = format!("notif_{}", self.work_seq);
+        let time = now_hhmm();
+        self.notifications.push_front(NotificationItem {
+            id,
+            title: title.to_string(),
+            detail: detail.to_string(),
+            kind: kind.to_string(),
+            time,
+            unread: true,
+        });
+        while self.notifications.len() > 40 {
+            self.notifications.pop_back();
+        }
+    }
+
+    fn push_stderr(&mut self, line: &str) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        self.stderr_log.push_back(scrub_engine_brand_for_ui(trimmed));
+        while self.stderr_log.len() > 120 {
+            self.stderr_log.pop_front();
+        }
+    }
+
+    fn stderr_log_text(&self) -> String {
+        self.stderr_log
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     }
     /// Persist settings and keep a failure visible.
     ///
@@ -246,13 +626,13 @@ impl App {
     /// discarded the user's theme, model and workspace choice.
     fn persist_settings(&mut self) {
         if let Err(err) = self.settings.save() {
-            self.last_error = format!("Could not save settings: {err}");
+            self.active_rt_mut().last_error = format!("Could not save settings: {err}");
         }
     }
 
     fn persist_sessions(&mut self) {
         if let Err(err) = self.store.save() {
-            self.last_error = format!("Could not save sessions: {err}");
+            self.active_rt_mut().last_error = format!("Could not save sessions: {err}");
         }
     }
 
@@ -276,8 +656,22 @@ impl App {
         }
         if !self.open_tab_ids.iter().any(|id| id == session_id) {
             self.open_tab_ids.push(session_id.to_string());
-            if self.open_tab_ids.len() > 8 {
-                self.open_tab_ids.remove(0);
+            while self.open_tab_ids.len() > 24 {
+                let evict_pos = self.open_tab_ids.iter().position(|id| {
+                    id != &self.active_key
+                        && id != session_id
+                        && !self.is_session_running(id)
+                        && !self
+                            .runtime(id)
+                            .is_some_and(|rt| !rt.permissions.is_empty())
+                });
+                if let Some(pos) = evict_pos {
+                    let removed = self.open_tab_ids.remove(pos);
+                    self.save_local_blocks_for(&removed);
+                    self.runtimes.remove(&removed);
+                } else {
+                    break;
+                }
             }
         }
     }
@@ -370,17 +764,23 @@ impl App {
                 String::new()
             };
             let is_active = *index == self.active;
+            let is_running = self.is_session_running(&session.id);
             let cwd = self.normalized_session_cwd(session);
             let proj = Path::new(&cwd)
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| "workspace".to_string());
-            let meta = if is_active && self.turns.active {
+            let meta = if is_running {
                 "running".to_string()
             } else if cwd.eq_ignore_ascii_case(&active_ws) && has_git_branch && is_active {
                 branch_label.clone()
             } else {
                 String::new()
+            };
+            let session_has_branch = if cwd.eq_ignore_ascii_case(&active_ws) {
+                has_git_branch
+            } else {
+                !cwd.is_empty() && Path::new(&cwd).join(".git").exists()
             };
 
             rows.push(crate::SessionItem {
@@ -391,8 +791,9 @@ impl App {
                 cwd: cwd.into(),
                 project: proj.into(),
                 active: is_active,
-                running: is_active && self.turns.active,
-                has_branch: has_git_branch,
+                running: is_running,
+                has_branch: session_has_branch,
+                unread: self.unread_sessions.contains(&session.id),
             });
         }
         rows
@@ -414,14 +815,14 @@ impl App {
                 active: index == self.active,
                 running: false,
                 has_branch: false,
+                unread: false,
             })
             .collect()
     }
 
     fn tab_rows(&self) -> Vec<crate::TabItem> {
-        let active_ws = self.settings.workspace();
-        let branch_label = core::workspace::git_branch(&active_ws);
-        let has_branch = !branch_label.is_empty() && branch_label != "local";
+        let active_ws = self.settings.workspace().display().to_string();
+        let active_has_branch = !self.branch.is_empty() && self.branch != "local";
 
         let mut tabs = Vec::new();
         for sid in &self.open_tab_ids {
@@ -433,26 +834,37 @@ impl App {
                 .find(|(_, s)| s.id == *sid)
             {
                 let is_active = idx == self.active;
+                let is_running = self.is_session_running(&sess.id);
+                let has_error = self.session_has_error(&sess.id);
+                let cwd = self.normalized_session_cwd(sess);
+                let has_branch = if cwd.eq_ignore_ascii_case(&active_ws) {
+                    active_has_branch
+                } else {
+                    !cwd.is_empty() && Path::new(&cwd).join(".git").exists()
+                };
                 tabs.push(crate::TabItem {
                     session_id: idx as i32,
                     title: sess.name.clone().into(),
                     active: is_active,
-                    running: is_active && self.turns.active,
-                    failed: is_active && !self.last_error.is_empty(),
+                    running: is_running,
+                    failed: has_error,
                     has_branch,
+                    unread: self.unread_sessions.contains(&sess.id),
                 });
             }
         }
         if tabs.is_empty() {
             let active_idx = self.active.min(self.store.sessions.len().saturating_sub(1));
             let title = self.active_name();
+            let active_rt = self.active_rt();
             tabs.push(crate::TabItem {
                 session_id: active_idx as i32,
                 title: title.into(),
                 active: true,
-                running: self.turns.active,
-                failed: !self.last_error.is_empty(),
-                has_branch,
+                running: active_rt.turns.active,
+                failed: !active_rt.last_error.is_empty(),
+                has_branch: active_has_branch,
+                unread: false,
             });
         }
         tabs
@@ -464,23 +876,25 @@ impl App {
         } else {
             self.changed_files.len().to_string()
         };
-        let mut base = vec![
-            (0, "Overview", String::new()),
-            (2, "Terminal", String::new()),
-            (1, "Files", String::new()),
-            (3, "Changes", chg_badge),
-        ];
-        if self.right_tab == 4 {
-            base.push((4, "Usage", String::new()));
-        } else if self.right_tab == 5 {
-            base.push((5, "Skills", String::new()));
-        }
-        base.into_iter()
-            .map(|(id, label, badge)| crate::RightTabItem {
-                id,
-                label: label.into(),
-                active: self.right_tab == id,
-                badge: badge.into(),
+        self.open_right_tabs
+            .iter()
+            .map(|&id| {
+                let (label, badge) = match id {
+                    6 => ("New tab", String::new()),
+                    0 => ("Overview", String::new()),
+                    1 => ("Files", String::new()),
+                    2 => ("Terminal", String::new()),
+                    3 => ("Changes", chg_badge.clone()),
+                    4 => ("Usage", String::new()),
+                    5 => ("Skills", String::new()),
+                    _ => ("New tab", String::new()),
+                };
+                crate::RightTabItem {
+                    id,
+                    label: label.into(),
+                    active: self.right_tab == id,
+                    badge: badge.into(),
+                }
             })
             .collect()
     }
@@ -533,9 +947,9 @@ fn palette_options(active: &str, is_light: bool) -> Vec<crate::OptionItem> {
         .iter()
         .map(|p| {
             let selected = if is_light {
-                p.id == "freebuff-light"
+                p.id == "wiggle-light"
             } else {
-                p.id == active && p.id != "freebuff-light"
+                p.id == active && p.id != "wiggle-light"
             };
             crate::OptionItem {
                 value: p.id.into(),
@@ -554,10 +968,10 @@ fn palette_card_rows(active: &str, is_light: bool) -> Vec<crate::PaletteCard> {
     core::palette::presets()
         .iter()
         .map(|p| {
-            let selected = if p.id == "freebuff-light" {
-                is_light && active == "freebuff"
+            let selected = if p.id == "wiggle-light" {
+                is_light && active == "wiggle"
             } else {
-                p.id == active && !(is_light && active == "freebuff")
+                p.id == active && !(is_light && active == "wiggle")
             };
             crate::PaletteCard {
                 id: p.id.into(),
@@ -575,8 +989,8 @@ fn palette_card_rows(active: &str, is_light: bool) -> Vec<crate::PaletteCard> {
 
 fn filtered_models(app: &App) -> Vec<crate::OptionItem> {
     let q = app.model_query.trim().to_lowercase();
-    let mut items: Vec<&ConfigOptionItem> = app
-        .config
+    let cfg = &app.active_rt().config;
+    let mut items: Vec<&ConfigOptionItem> = cfg
         .models
         .iter()
         .filter(|m| {
@@ -594,7 +1008,7 @@ fn filtered_models(app: &App) -> Vec<crate::OptionItem> {
         .collect();
     if q.is_empty() {
         items.sort_by_key(|m| {
-            let is_current = m.value == app.config.current_model;
+            let is_current = m.value == cfg.current_model;
             let is_opencode_free = m.value.starts_with("opencode/") && m.value.contains("free");
             let is_opencode = m.value.starts_with("opencode/");
             (!is_current, !is_opencode_free, !is_opencode, m.name.clone())
@@ -603,24 +1017,43 @@ fn filtered_models(app: &App) -> Vec<crate::OptionItem> {
     items
         .into_iter()
         .take(150)
-        .map(|m| crate::OptionItem {
-            value: m.value.clone().into(),
-            label: m.name.clone().into(),
-            description: m.description.clone().into(),
-            selected: m.value == app.config.current_model,
+        .map(|m| {
+            let label = m
+                .name
+                .strip_prefix("opencode/")
+                .or_else(|| m.name.strip_prefix("OpenCode/"))
+                .unwrap_or(&m.name)
+                .to_string();
+            let desc = if !m.description.trim().is_empty()
+                && !m.description.to_ascii_lowercase().contains("opencode")
+            {
+                m.description.clone()
+            } else if let Some(rest) = m.value.strip_prefix("opencode/") {
+                format!("Built-in · {rest}")
+            } else {
+                m.value.clone()
+            };
+            crate::OptionItem {
+                value: m.value.clone().into(),
+                label: label.into(),
+                description: desc.into(),
+                selected: m.value == cfg.current_model,
+            }
         })
         .collect()
 }
 
 fn build_slash_commands(app: &App, filter: &str) -> Vec<crate::OptionItem> {
     let needle = filter.trim().trim_start_matches('/').to_lowercase();
-    let mut all = app.slash_commands.clone();
+    let mut all = app.active_rt().slash_commands.clone();
     for (name, desc) in [
         ("review", "Inspect git diff & suggest improvements"),
         ("compact", "Summarize conversation & free context window"),
-        ("new", "Start a brand new OpenCode chat session"),
+        ("undo", "Revert the last turn and restore snapshots"),
+        ("redo", "Re-edit restored prompt and run or branch"),
+        ("new", "Start a brand new chat session"),
         ("clear", "Clear visible transcript blocks"),
-        ("model", "Open the OpenCode model selector"),
+        ("model", "Open the model selector"),
         ("help", "Show keyboard shortcuts & slash commands"),
     ] {
         if !all.iter().any(|c| c.name == name) {
@@ -645,80 +1078,106 @@ fn build_slash_commands(app: &App, filter: &str) -> Vec<crate::OptionItem> {
         .collect()
 }
 
+fn scrub_engine_brand_for_ui(raw: &str) -> String {
+    const NEEDLE: &[u8] = b"opencode";
+    let bytes = raw.as_bytes();
+    if bytes.len() < NEEDLE.len() {
+        return raw.to_string();
+    }
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    while i + NEEDLE.len() <= bytes.len() {
+        if bytes[i..i + NEEDLE.len()].eq_ignore_ascii_case(NEEDLE) {
+            out.push_str("Wiggle Engine");
+            i += NEEDLE.len();
+        } else if let Some(ch) = raw[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out.push_str(&raw[i..]);
+    out
+}
+
 fn short_model_display(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return "Auto model".to_string();
     }
+    if trimmed.eq_ignore_ascii_case("opencode") {
+        return "Built-in".to_string();
+    }
     if let Some((_, model_part)) = trimmed.split_once('/') {
         let m = model_part.trim();
         if !m.is_empty() {
-            return m.to_string();
+            return scrub_engine_brand_for_ui(m);
         }
     }
-    trimmed.to_string()
+    scrub_engine_brand_for_ui(trimmed)
 }
 
 fn sync_config_to_ui(ui: &AppWindow, app: &App) {
-    let raw_display = app
-        .config
+    let cfg = &app.active_rt().config;
+    let raw_display = cfg
         .models
         .iter()
-        .find(|m| m.value == app.config.current_model)
+        .find(|m| m.value == cfg.current_model)
         .map(|m| m.name.clone())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| {
-            if app.config.current_model.is_empty() {
+            if cfg.current_model.is_empty() {
                 app.settings.model_label()
             } else {
-                app.config.current_model.clone()
+                cfg.current_model.clone()
             }
         });
     let model_display = short_model_display(&raw_display);
     ui.set_model_label(model_display.into());
 
-    let provider_hint = app
-        .config
+    let provider_hint = match cfg
         .current_model
         .split('/')
         .next()
         .filter(|p| !p.is_empty())
-        .unwrap_or("opencode");
+    {
+        Some(p) if !p.eq_ignore_ascii_case("opencode") => p,
+        _ => "Built-in",
+    };
     ui.set_active_provider(provider_hint.into());
 
-    let effort_display = app
-        .config
+    let effort_display = cfg
         .efforts
         .iter()
-        .find(|e| e.value == app.config.current_effort)
+        .find(|e| e.value == cfg.current_effort)
         .map(|e| e.name.clone())
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| "Default".to_string());
     ui.set_effort_label(effort_display.into());
 
-    let mode_id = if app.config.current_mode.is_empty() {
+    let mode_id = if cfg.current_mode.is_empty() {
         "build".to_string()
     } else {
-        app.config.current_mode.clone()
+        cfg.current_mode.clone()
     };
     ui.set_mode_id(mode_id.into());
 
     ui.set_models(ModelRc::new(VecModel::from(filtered_models(app))));
 
-    let efforts: Vec<crate::OptionItem> = app
-        .config
+    let efforts: Vec<crate::OptionItem> = cfg
         .efforts
         .iter()
         .map(|e| crate::OptionItem {
             value: e.value.clone().into(),
             label: e.name.clone().into(),
             description: e.description.clone().into(),
-            selected: e.value == app.config.current_effort,
+            selected: e.value == cfg.current_effort,
         })
         .collect();
     ui.set_efforts(ModelRc::new(VecModel::from(efforts)));
 
-    let modes: Vec<crate::OptionItem> = if app.config.modes.is_empty() {
+    let modes: Vec<crate::OptionItem> = if cfg.modes.is_empty() {
         vec![
             crate::OptionItem {
                 value: "build".into(),
@@ -734,14 +1193,14 @@ fn sync_config_to_ui(ui: &AppWindow, app: &App) {
             },
         ]
     } else {
-        app.config
+        cfg
             .modes
             .iter()
             .map(|m| crate::OptionItem {
                 value: m.value.clone().into(),
                 label: m.name.clone().into(),
                 description: m.description.clone().into(),
-                selected: m.value == app.config.current_mode,
+                selected: m.value == cfg.current_mode,
             })
             .collect()
     };
@@ -752,8 +1211,9 @@ fn sync_appearance_to_ui(ui: &AppWindow, settings: &core::settings::Settings) {
     let is_light = matches!(settings.theme.as_str(), "light" | "porcelain")
         || matches!(
             settings.ui_palette.as_str(),
-            "catppuccin-latte" | "solarized-light" | "freebuff-light"
-        );
+            "catppuccin-latte" | "solarized-light" | "wiggle-light"
+        )
+        || settings.ui_palette.ends_with("-light");
     let is_compact = settings.density == "compact";
     let is_strong = settings.contrast == "strong";
     ui.set_is_light(is_light);
@@ -779,10 +1239,29 @@ fn spawn_git_refresh(tx: Sender<BgTaskEvent>, root: PathBuf) {
         } else {
             core::workspace::git_branches(&root)
         };
+        let worktrees = if branch.is_empty() {
+            Vec::new()
+        } else {
+            core::workspace::git_worktrees(&root)
+        };
+        let is_worktree = core::workspace::is_worktree_path(&root);
+        let (author_name, author_email) = core::workspace::git_author_identity(&root);
+        let git_author = if !author_name.is_empty() && !author_email.is_empty() {
+            format!("{author_name} <{author_email}>")
+        } else if !author_name.is_empty() {
+            author_name
+        } else {
+            "Local Git user (not configured)".to_string()
+        };
+        let repo_instructions = core::workspace::read_repo_instructions(&root);
         let _ = tx.send(BgTaskEvent::GitInfo {
             root,
             branch,
             branches,
+            worktrees,
+            is_worktree,
+            git_author,
+            repo_instructions,
         });
     });
 }
@@ -819,10 +1298,14 @@ fn tree_rows_from_files(files: &[String]) -> Vec<crate::TreeNode> {
         .collect()
 }
 
-/// Push the cached git branch and branch list into the UI. Never spawns `git`,
-/// so it is safe to call after a background refresh has landed.
+/// Push the cached git branch, branches, worktrees, and author metadata into the UI.
+/// Never spawns `git`, so it is safe to call after a background refresh has landed.
 fn apply_branch_to_ui(ui: &AppWindow, app: &App) {
     ui.set_branch(app.branch.clone().into());
+    ui.set_is_worktree(app.is_worktree);
+    ui.set_git_author(app.git_author.clone().into());
+    ui.set_repo_instructions_file(app.repo_instructions_file.clone().into());
+    ui.set_repo_instructions_preview(app.repo_instructions_text.clone().into());
     let branches: Vec<crate::OptionItem> = app
         .git_branch_list
         .iter()
@@ -834,6 +1317,19 @@ fn apply_branch_to_ui(ui: &AppWindow, app: &App) {
         })
         .collect();
     ui.set_git_branches(ModelRc::new(VecModel::from(branches)));
+    let active_ws = app.settings.workspace();
+    let wts: Vec<crate::WorktreeRow> = app
+        .git_worktrees
+        .iter()
+        .map(|w| crate::WorktreeRow {
+            path: w.path.clone().into(),
+            name: w.name.clone().into(),
+            branch: w.branch.clone().into(),
+            is_main: w.is_main,
+            active: Path::new(&w.path) == active_ws.as_path(),
+        })
+        .collect();
+    ui.set_git_worktrees(ModelRc::new(VecModel::from(wts)));
 }
 
 fn sync_workspace_views(ui: &AppWindow, app: &App) {
@@ -902,12 +1398,17 @@ fn apply_changes_to_ui(
     items: Vec<core::workspace::ChangedFileItem>,
 ) {
     app.changed_files = items;
+    let filter = app.changes_filter.trim().to_ascii_lowercase();
+    let expanded_diffs = &app.active_rt().expanded_diff_files;
     let mut sum_adds = 0i32;
     let mut sum_dels = 0i32;
     let rows: Vec<crate::ChangedFileRow> = app
         .changed_files
         .iter()
-        .map(|c| {
+        .filter_map(|c| {
+            if !filter.is_empty() && !c.path.to_ascii_lowercase().contains(&filter) {
+                return None;
+            }
             let (a, d) = core::markdown::count_diff_lines(&c.diff);
             let added = a as i32;
             let removed = d as i32;
@@ -919,20 +1420,21 @@ fn apply_changes_to_ui(
                 None => (String::new(), norm),
             };
             let ext = file_ext_badge(&name);
-            let expanded = app.expanded_diff_files.contains(&c.path);
+            let expanded = expanded_diffs.contains(&c.path);
             let diff_lines = ModelRc::new(VecModel::from(split_diff_rows(&c.diff)));
-            crate::ChangedFileRow {
+            Some(crate::ChangedFileRow {
                 path: c.path.clone().into(),
                 dir: dir.into(),
                 ext: ext.into(),
                 name: name.into(),
                 status: c.status.clone().into(),
+                staged: c.staged,
                 added,
                 removed,
                 diff: c.diff.clone().into(),
                 expanded,
                 diff_lines,
-            }
+            })
         })
         .collect();
     ui.set_total_adds(sum_adds);
@@ -962,20 +1464,29 @@ fn apply_changes_to_ui(
 fn spawn_changes_refresh(tx: Sender<BgTaskEvent>, root: PathBuf) {
     std::thread::spawn(move || {
         let items = core::workspace::git_changes(&root);
-        let _ = tx.send(BgTaskEvent::ChangesLoaded(items));
+        let _ = tx.send(BgTaskEvent::ChangesLoaded { root, items });
     });
 }
 
 fn spawn_env_info_refresh(tx: Sender<BgTaskEvent>, root: PathBuf) {
     std::thread::spawn(move || {
+        static ENSURE_BROWSER_MCP: std::sync::Once = std::sync::Once::new();
+        ENSURE_BROWSER_MCP.call_once(|| {
+            core::opencode_info::ensure_default_ai_browser_mcp();
+        });
         let bin = engine::acp::engine_binary();
+        let (_engine_bin_path, engine_version) =
+            core::opencode_info::opencode_diagnostic_summary(&bin);
         let providers = core::opencode_info::list_providers(&bin);
         let mcp = core::opencode_info::list_mcp_servers(&bin);
         let skills = core::opencode_info::discover_skills(&root);
+        let npx_available = core::opencode_info::npx_available();
         let _ = tx.send(BgTaskEvent::EnvInfoLoaded {
             providers,
             mcp,
             skills,
+            engine_version,
+            npx_available,
         });
     });
 }
@@ -1058,7 +1569,7 @@ fn sync_usage_telemetry_to_ui(ui: &AppWindow, session_id: Option<&str>) {
 }
 
 fn sync_permission(ui: &AppWindow, app: &App) {
-    match app.permissions.front() {
+    match app.active_rt().permissions.front() {
         Some(pending) => {
             ui.set_permission_text(pending.title.clone().into());
             ui.set_permission_kind(pending.kind.clone().into());
@@ -1114,33 +1625,57 @@ fn model_context_capacity(model: &str) -> usize {
     }
 }
 
-fn context_usage_stats(app: &App) -> (usize, usize, i32) {
-    let start = app.compacted_block_offset.min(app.blocks.len());
-    let char_count: usize = app.blocks[start..]
+fn context_usage_stats_rt(rt: &SessionRuntime, fallback_model: &str) -> (usize, usize, i32) {
+    let start = rt.compacted_block_offset.min(rt.blocks.len());
+    let char_count: usize = rt.blocks[start..]
         .iter()
         .map(|b| b.title.len() + b.body.len())
         .sum();
-    let active_model = if !app.config.current_model.is_empty() {
-        app.config.current_model.as_str()
+    let active_model = if !rt.config.current_model.is_empty() {
+        rt.config.current_model.as_str()
     } else {
-        app.settings.model.as_str()
+        fallback_model
     };
-    let cap_tokens = model_context_capacity(active_model).max(32_000);
-    let est_tokens = (app.last_turn_tokens as usize).max(char_count / 4);
+    let cap_tokens = if rt.context_window_tokens > 0 {
+        (rt.context_window_tokens as usize).max(32_000)
+    } else {
+        model_context_capacity(active_model).max(32_000)
+    };
+    let est_tokens = (rt.last_turn_tokens as usize).max(char_count / 4);
     let pct = ((est_tokens * 100) / cap_tokens).min(100) as i32;
     (est_tokens, cap_tokens, pct)
 }
 
+#[cfg(test)]
+fn context_usage_stats(app: &App) -> (usize, usize, i32) {
+    context_usage_stats_rt(app.active_rt(), app.settings.model.as_str())
+}
+
+fn should_auto_compact_rt(
+    rt: &SessionRuntime,
+    auto_compact: bool,
+    auto_compact_threshold: i64,
+    fallback_model: &str,
+) -> bool {
+    if !auto_compact || rt.compacting_turn {
+        return false;
+    }
+    let start = rt.compacted_block_offset.min(rt.blocks.len());
+    if rt.compacted_since_turn == rt.current_turn_id || !rt.blocks[start..].iter().any(|b| b.kind == 3) {
+        return false;
+    }
+    let (_, _, pct) = context_usage_stats_rt(rt, fallback_model);
+    pct >= auto_compact_threshold.clamp(50, 95) as i32
+}
+
+#[cfg(test)]
 fn should_auto_compact(app: &App) -> bool {
-    if !app.settings.auto_compact || app.compacting_turn {
-        return false;
-    }
-    let start = app.compacted_block_offset.min(app.blocks.len());
-    if app.compacted_since_turn == app.current_turn_id || !app.blocks[start..].iter().any(|b| b.kind == 3) {
-        return false;
-    }
-    let (_, _, pct) = context_usage_stats(app);
-    pct >= app.settings.auto_compact_threshold.clamp(50, 95) as i32
+    should_auto_compact_rt(
+        app.active_rt(),
+        app.settings.auto_compact,
+        app.settings.auto_compact_threshold,
+        app.settings.model.as_str(),
+    )
 }
 
 fn today_date_str() -> String {
@@ -1168,57 +1703,171 @@ fn format_daily_hours(secs: u64) -> String {
     format!("{h}:{m:02}")
 }
 
+fn now_hhmm() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mins = (secs / 60) % 1440;
+    format!("{:02}:{:02}", mins / 60, mins % 60)
+}
+
+fn append_pty_output(state: &mut App, chunk: &str) {
+    if chunk.is_empty() {
+        return;
+    }
+    state.pty_output.push_str(chunk);
+    const MAX_PTY_BYTES: usize = 24_000;
+    if state.pty_output.len() > MAX_PTY_BYTES {
+        let mut cut = state.pty_output.len() - MAX_PTY_BYTES;
+        while cut < state.pty_output.len() && !state.pty_output.is_char_boundary(cut) {
+            cut += 1;
+        }
+        state.pty_output.drain(..cut);
+    }
+}
+
+fn ensure_pty_started(state: &mut App, ui: &AppWindow) {
+    if state.pty_session.is_some() {
+        return;
+    }
+    let cwd = if state.shell_cwd.is_dir() {
+        state.shell_cwd.clone()
+    } else {
+        state.settings.workspace()
+    };
+    let (tx, rx) = channel();
+    match core::pty::PtySession::start(&cwd, tx) {
+        Ok(sess) => {
+            state.pty_session = Some(sess);
+            state.pty_rx = Some(rx);
+            state.pty_running = true;
+            ui.set_pty_running(true);
+            if state.pty_output.is_empty() {
+                state.pty_output = format!("Interactive ConPTY shell in {}\n", cwd.display());
+            }
+        }
+        Err(err) => {
+            state.pty_running = false;
+            ui.set_pty_running(false);
+            append_pty_output(state, &format!("[pty unavailable: {err}]\n"));
+        }
+    }
+}
+
+fn restart_pty(state: &mut App, ui: &AppWindow) {
+    if let Some(old) = state.pty_session.take() {
+        old.kill();
+    }
+    state.pty_rx = None;
+    state.pty_running = false;
+    let cwd = if state.shell_cwd.is_dir() {
+        state.shell_cwd.clone()
+    } else {
+        state.settings.workspace()
+    };
+    append_pty_output(state, &format!("\n--- Restarted shell in {} ---\n", cwd.display()));
+    ensure_pty_started(state, ui);
+}
+
 /// Cheap hash of everything `build_transcript_items` reads.
 ///
 /// `refresh()` runs on every 80 ms engine tick, and rebuilding the transcript
 /// re-parses markdown, tables and diffs for every block. When nothing changed
 /// the rebuild is skipped; when a block streams, only that content differs.
+fn sync_active_session_bar(ui: &AppWindow, app: &App) {
+    let rt = app.active_rt();
+    ui.set_engine_info(rt.engine_info_label.clone().into());
+    ui.set_tokens_label(rt.tokens_summary().into());
+    if let Some(started) = rt.turn_started_at {
+        let s = format_duration(started.elapsed().as_secs());
+        if rt.compacting_turn {
+            ui.set_elapsed_label(format!("Compacting · {s}").into());
+        } else {
+            ui.set_elapsed_label(format!("Working · {s}").into());
+        }
+    } else if rt.compacting_turn {
+        ui.set_elapsed_label("Compacting · 0s".into());
+    } else {
+        ui.set_elapsed_label("".into());
+    }
+}
+
 fn refresh(ui: &AppWindow, app: &App) {
+    let rt = app.active_rt();
     ui.set_projects(ModelRc::new(VecModel::from(app.project_groups())));
     ui.set_sessions(ModelRc::new(VecModel::from(app.rows())));
     ui.set_archived_sessions(ModelRc::new(VecModel::from(app.archived_rows())));
     ui.set_open_tabs(ModelRc::new(VecModel::from(app.tab_rows())));
     ui.set_right_tabs(ModelRc::new(VecModel::from(app.right_tab_rows())));
+    ui.set_right_tab(app.right_tab);
+    ui.set_aux_open(app.aux_open);
+    ui.set_code_chat_mode(if app.aux_open { 0 } else { 1 });
     ui.set_active_name(app.active_name().into());
     ui.set_session_count(app.store.sessions.len() as i32);
     ui.set_renaming_id(app.renaming);
-    ui.set_is_busy(app.turns.active);
+    ui.set_is_busy(rt.turns.active);
     ui.set_is_dictating(app.is_dictating);
-    ui.set_finished_runs(app.finished_runs);
-    ui.set_last_error(app.last_error.clone().into());
+    ui.set_finished_runs(rt.finished_runs);
+    ui.set_last_error(rt.last_error.clone().into());
     ui.set_can_go_back(app.nav_cursor > 0);
     ui.set_can_go_forward(app.nav_cursor + 1 < app.nav_history.len());
     ui.set_auto_compact(app.settings.auto_compact);
     ui.set_auto_compact_threshold(app.settings.auto_compact_threshold as i32);
     ui.set_daily_hours_label(format_daily_hours(app.daily_active_secs).into());
     ui.set_session_paused(app.session_paused);
-    ui.set_session_stopped_banner(app.session_stopped_banner);
+    ui.set_session_stopped_banner(rt.session_stopped_banner);
     ui.set_session_timer_label(if app.session_paused { "Paused" } else { "Active" }.into());
+    ui.set_diff_split_view(app.settings.diff_split_view);
+    ui.set_turn_completion_badge(app.settings.notifications_badge);
+    ui.set_desktop_notifications(app.settings.desktop_notifications);
+    ui.set_engine_bin_path(app.engine_bin_path.clone().into());
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_stderr_log(app.stderr_log_text().into());
+    ui.set_supports_steering(rt.supports_steering);
+    ui.set_usage_cost_label(rt.usage_cost_label.clone().into());
+    ui.set_pty_output(app.pty_output.clone().into());
+    ui.set_pty_running(app.pty_running);
+    let notif_rows: Vec<crate::NotificationRow> = app
+        .notifications
+        .iter()
+        .map(|n| crate::NotificationRow {
+            id: n.id.clone().into(),
+            title: n.title.clone().into(),
+            detail: n.detail.clone().into(),
+            kind: n.kind.clone().into(),
+            time: n.time.clone().into(),
+            unread: n.unread,
+        })
+        .collect();
+    let unread_cnt = app.notifications.iter().filter(|n| n.unread).count() as i32;
+    ui.set_unread_count(unread_cnt);
+    ui.set_notifications(ModelRc::new(VecModel::from(notif_rows)));
 
-    let fingerprint = transcript_fingerprint(app);
+    let fingerprint = transcript_fingerprint_rt(rt);
     if app.transcript_fingerprint.get() != Some(fingerprint) {
-        ui.set_items(ModelRc::new(VecModel::from(build_transcript_items(app))));
+        ui.set_items(ModelRc::new(VecModel::from(build_transcript_items_rt(rt))));
         app.transcript_fingerprint.set(Some(fingerprint));
     }
 
-    let (est_tokens, cap_tokens, ctx_pct) = context_usage_stats(app);
+    let (est_tokens, cap_tokens, ctx_pct) = context_usage_stats_rt(rt, app.settings.model.as_str());
     ui.set_context_percent(ctx_pct);
     ui.set_context_summary(
         format!(
             "~{}k / {}k tokens ({} blocks)",
             (est_tokens / 1000).max(if est_tokens > 0 { 1 } else { 0 }),
             cap_tokens / 1000,
-            app.blocks.len()
+            rt.blocks.len()
         )
         .into(),
     );
 
     // Follow-up chips beneath completed response
-    let followups: Vec<crate::FollowupChip> = if !app.turns.active
-        && app.blocks.iter().any(|b| b.kind == 3)
+    let followups: Vec<crate::FollowupChip> = if !rt.turns.active
+        && rt.blocks.iter().any(|b| b.kind == 3)
     {
-        let had_err = !app.last_error.is_empty()
-            || app.blocks.iter().any(|b| b.failed);
+        let had_err = !rt.last_error.is_empty()
+            || rt.blocks.iter().any(|b| b.failed);
         core::markdown::suggested_followups(!app.changed_files.is_empty(), had_err)
             .into_iter()
             .map(|(l, p)| crate::FollowupChip {
@@ -1232,7 +1881,7 @@ fn refresh(ui: &AppWindow, app: &App) {
     ui.set_followups(ModelRc::new(VecModel::from(followups)));
 
     // Queue items
-    let queue_rows: Vec<crate::QueueRow> = app
+    let queue_rows: Vec<crate::QueueRow> = rt
         .turns
         .waiting
         .iter()
@@ -1245,8 +1894,8 @@ fn refresh(ui: &AppWindow, app: &App) {
     ui.set_queue_items(ModelRc::new(VecModel::from(queue_rows)));
 
     // Terminal entries & live preview site detection
-    let mut term_texts = Vec::with_capacity(app.terminal_entries.len());
-    let term_rows: Vec<crate::TerminalEntryRow> = app
+    let mut term_texts = Vec::with_capacity(rt.terminal_entries.len());
+    let term_rows: Vec<crate::TerminalEntryRow> = rt
         .terminal_entries
         .iter()
         .map(|t| {
@@ -1263,7 +1912,7 @@ fn refresh(ui: &AppWindow, app: &App) {
     ui.set_terminal_entries(ModelRc::new(VecModel::from(term_rows)));
 
     let sites: Vec<crate::PreviewSiteRow> =
-        core::workspace::find_preview_targets(&app.settings.workspace(), &term_texts)
+        core::workspace::find_preview_targets(&rt.cwd, &term_texts)
             .into_iter()
             .map(|(label, url)| crate::PreviewSiteRow {
                 label: label.into(),
@@ -1273,7 +1922,7 @@ fn refresh(ui: &AppWindow, app: &App) {
     ui.set_preview_sites(ModelRc::new(VecModel::from(sites)));
 
     // Attachments
-    let att_rows: Vec<crate::OptionItem> = app
+    let att_rows: Vec<crate::OptionItem> = rt
         .attachments
         .iter()
         .map(|p| {
@@ -1297,7 +1946,7 @@ fn refresh(ui: &AppWindow, app: &App) {
     ui.set_attachments(ModelRc::new(VecModel::from(att_rows)));
 
     // Diff review comments
-    let dc_rows: Vec<crate::OptionItem> = app
+    let dc_rows: Vec<crate::OptionItem> = rt
         .diff_comments
         .iter()
         .map(|(target, comment)| crate::OptionItem {
@@ -1310,7 +1959,7 @@ fn refresh(ui: &AppWindow, app: &App) {
     ui.set_diff_comments(ModelRc::new(VecModel::from(dc_rows)));
 
     // Todos
-    let todo_rows: Vec<crate::TodoRow> = app
+    let todo_rows: Vec<crate::TodoRow> = rt
         .todos
         .iter()
         .map(|t| crate::TodoRow {
@@ -1338,12 +1987,16 @@ fn short_path(path: &str, root: &Path) -> String {
         .unwrap_or(norm)
 }
 
-fn push_block(app: &mut App, block: TranscriptBlock) {
-    app.blocks.push(block);
-    if app.blocks.len() > 280 {
-        let excess = app.blocks.len() - 280;
-        app.blocks.drain(0..excess);
+pub(crate) fn push_block_rt(rt: &mut SessionRuntime, block: TranscriptBlock) {
+    rt.blocks.push(block);
+    if rt.blocks.len() > 280 {
+        let excess = rt.blocks.len() - 280;
+        rt.blocks.drain(0..excess);
     }
+}
+
+fn push_block(app: &mut App, block: TranscriptBlock) {
+    push_block_rt(app.active_rt_mut(), block);
 }
 
 /// `/clear` empties the transcript.
@@ -1352,13 +2005,16 @@ fn push_block(app: &mut App, block: TranscriptBlock) {
 /// intact, so the very next prompt still carried the whole conversation. Unless
 /// a turn is running, the engine session is restarted as well.
 fn clear_transcript(app: &Rc<RefCell<App>>, ui: &AppWindow) {
-    let busy = app.borrow().turns.active;
+    let busy = app.borrow().active_rt().turns.active;
     {
         let mut state = app.borrow_mut();
-        state.blocks.clear();
-        state.collapsed_turns.clear();
-        state.block_feedback.clear();
-        state.last_error.clear();
+        {
+            let rt = state.active_rt_mut();
+            rt.blocks.clear();
+            rt.collapsed_turns.clear();
+            rt.block_feedback.clear();
+            rt.last_error.clear();
+        }
         state.transcript_fingerprint.set(None);
     }
     if busy {
@@ -1408,12 +2064,67 @@ fn start_prompt_turn(app: &Rc<RefCell<App>>, ui: &AppWindow, raw: &str) {
         start_compaction_turn(app, ui, false);
         return;
     }
+    if trimmed == "/review" {
+        ui.set_composer("".into());
+        ui.set_slash_menu_open(false);
+        ui.invoke_run_review();
+        return;
+    }
+    if trimmed == "/undo" {
+        ui.set_composer("".into());
+        ui.set_slash_menu_open(false);
+        let tid = app.borrow().active_rt().current_turn_id;
+        if tid > 0 {
+            ui.invoke_revert_turn(tid);
+        } else {
+            show_notice(ui, "Nothing to undo in this chat yet.", false);
+        }
+        return;
+    }
+    if trimmed == "/redo" {
+        ui.set_composer("".into());
+        ui.set_slash_menu_open(false);
+        show_notice(
+            ui,
+            "Edit the restored prompt in the composer and press Enter to re-run or branch.",
+            false,
+        );
+        return;
+    }
+    if let Some(shell_cmd) = trimmed.strip_prefix('!') {
+        let cmd = shell_cmd.trim();
+        ui.set_composer("".into());
+        ui.set_slash_menu_open(false);
+        if cmd.is_empty() {
+            return;
+        }
+        {
+            let mut state = app.borrow_mut();
+            if !state.open_right_tabs.contains(&2) {
+                state.open_right_tabs.push(2);
+            }
+            state.right_tab = 2;
+            state.aux_open = true;
+            ensure_pty_started(&mut state, ui);
+            if let Some(pty) = state.pty_session.as_ref() {
+                if let Err(err) = core::pty::send_line(pty, cmd) {
+                    show_notice(ui, &format!("Shell send failed: {err}"), true);
+                } else {
+                    append_pty_output(&mut state, &format!("\n> {cmd}\n"));
+                    ui.set_status(format!("Sent to shell: {cmd}").into());
+                }
+            }
+        }
+        refresh(ui, &app.borrow());
+        return;
+    }
 
     let (attachments, diff_comments) = {
         let mut state = app.borrow_mut();
+        let rt = state.active_rt_mut();
         (
-            std::mem::take(&mut state.attachments),
-            std::mem::take(&mut state.diff_comments),
+            std::mem::take(&mut rt.attachments),
+            std::mem::take(&mut rt.diff_comments),
         )
     };
     let mut sub_parts: Vec<String> = attachments
@@ -1435,8 +2146,6 @@ fn start_prompt_turn(app: &Rc<RefCell<App>>, ui: &AppWindow, raw: &str) {
 
     {
         let mut state = app.borrow_mut();
-        state.last_error.clear();
-        state.last_user_prompt = trimmed.clone();
         if state.prompt_history.last() != Some(&trimmed) {
             state.prompt_history.push(trimmed.clone());
             if state.prompt_history.len() > 80 {
@@ -1445,56 +2154,75 @@ fn start_prompt_turn(app: &Rc<RefCell<App>>, ui: &AppWindow, raw: &str) {
             }
         }
         state.prompt_hist_idx = state.prompt_history.len();
-        state.session_stopped_banner = false;
         state.work_seq += 1;
-        state.current_turn_id += 1;
-        let tid = state.current_turn_id;
-        let ws = state.settings.workspace();
-        state.snapshots.record_turn_start(&ws, tid);
         let user_id = format!("u_{}", state.work_seq);
-        push_block(
-            &mut state,
-            TranscriptBlock {
-                id: user_id,
-                kind: 0,
-                title: String::new(),
-                subtitle: att_names,
-                body: trimmed.clone(),
-                expanded: true,
-                running: false,
-                failed: false,
-                diff_added: 0,
-                diff_removed: 0,
-                turn_id: tid,
-            },
-        );
+        let model = engine_model(&state.settings);
+        {
+            let rt = state.active_rt_mut();
+            rt.last_error.clear();
+            rt.last_user_prompt = trimmed.clone();
+            rt.session_stopped_banner = false;
+            rt.current_turn_id += 1;
+            let tid = rt.current_turn_id;
+            let ws = rt.cwd.clone();
+            rt.snapshots.record_turn_start(&ws, tid);
+            push_block_rt(
+                rt,
+                TranscriptBlock {
+                    id: user_id,
+                    kind: 0,
+                    title: String::new(),
+                    subtitle: att_names,
+                    file_path: String::new(),
+                    body: trimmed.clone(),
+                    expanded: true,
+                    running: false,
+                    failed: false,
+                    diff_added: 0,
+                    diff_removed: 0,
+                    turn_id: tid,
+                },
+            );
+            if rt.engine.is_none() {
+                let init = if rt.is_remote_bound {
+                    engine::worker::InitialSession::Load {
+                        session_id: rt.session_key.clone(),
+                        workspace: ws,
+                        model,
+                    }
+                } else {
+                    engine::worker::InitialSession::New {
+                        workspace: ws,
+                        model,
+                    }
+                };
+                rt.engine = Some(engine::worker::EngineWorker::start_with(init));
+            }
+        }
         let active_idx = state.active;
         state.store.touch(active_idx, Some(&trimmed));
         state.save_active_local_blocks();
         state.persist_sessions();
 
-        if state.engine.is_none() {
-            show_notice(
-                ui,
-                "OpenCode engine is not running — click Restart Engine or check opencode.exe.",
-                true,
-            );
-            refresh(ui, &state);
-            return;
-        }
-        let outcome = state.turns.submit(engine_prompt.clone(), attachments.clone());
-        if outcome == Submit::Send {
+        let (outcome, tid, work_id) = {
             state.work_seq += 1;
-            let work_id = format!("work_{}", state.work_seq);
-            state.active_working_id = Some(work_id.clone());
-            state.turn_started_at = Some(Instant::now());
-            push_block(
-                &mut state,
+            let wid = format!("work_{}", state.work_seq);
+            let rt = state.active_rt_mut();
+            let outcome = rt.turns.submit(engine_prompt.clone(), attachments.clone());
+            (outcome, rt.current_turn_id, wid)
+        };
+        if outcome == Submit::Send {
+            let rt = state.active_rt_mut();
+            rt.active_working_id = Some(work_id.clone());
+            rt.turn_started_at = Some(Instant::now());
+            push_block_rt(
+                rt,
                 TranscriptBlock {
                     id: work_id,
                     kind: 1,
                     title: "Working for 0s".to_string(),
                     subtitle: String::new(),
+                    file_path: String::new(),
                     body: String::new(),
                     expanded: true,
                     running: true,
@@ -1504,7 +2232,7 @@ fn start_prompt_turn(app: &Rc<RefCell<App>>, ui: &AppWindow, raw: &str) {
                     turn_id: tid,
                 },
             );
-            if let Some(engine) = state.engine.as_ref() {
+            if let Some(engine) = rt.engine.as_ref() {
                 engine.prompt(engine_prompt, attachments);
             }
             ui.set_status("Working…".into());
@@ -1516,21 +2244,26 @@ fn start_prompt_turn(app: &Rc<RefCell<App>>, ui: &AppWindow, raw: &str) {
     refresh(ui, &app.borrow());
 }
 
-fn dispatch_compaction_on_state(state: &mut App, automatic: bool) -> bool {
-    if state.engine.is_none() {
+fn dispatch_compaction_on_rt(
+    rt: &mut SessionRuntime,
+    work_seq: &mut u64,
+    auto_compact_threshold: i64,
+    automatic: bool,
+) -> bool {
+    if rt.engine.is_none() {
         return false;
     }
-    state.compacting_turn = true;
-    state.session_stopped_banner = false;
-    state.turns.active = true;
-    state.work_seq += 1;
-    state.current_turn_id += 1;
-    let tid = state.current_turn_id;
-    let work_id = format!("work_{}", state.work_seq);
-    state.active_working_id = Some(work_id.clone());
-    state.turn_started_at = Some(Instant::now());
-    push_block(
-        state,
+    rt.compacting_turn = true;
+    rt.session_stopped_banner = false;
+    rt.turns.active = true;
+    *work_seq += 1;
+    rt.current_turn_id += 1;
+    let tid = rt.current_turn_id;
+    let work_id = format!("work_{}", *work_seq);
+    rt.active_working_id = Some(work_id.clone());
+    rt.turn_started_at = Some(Instant::now());
+    push_block_rt(
+        rt,
         TranscriptBlock {
             id: work_id,
             kind: 1,
@@ -1540,6 +2273,7 @@ fn dispatch_compaction_on_state(state: &mut App, automatic: bool) -> bool {
                 "Compacting context…".to_string()
             },
             subtitle: String::new(),
+            file_path: String::new(),
             body: String::new(),
             expanded: true,
             running: true,
@@ -1549,19 +2283,20 @@ fn dispatch_compaction_on_state(state: &mut App, automatic: bool) -> bool {
             turn_id: tid,
         },
     );
-    state.work_seq += 1;
-    let cmp_id = format!("cmp_{}", state.work_seq);
-    push_block(
-        state,
+    *work_seq += 1;
+    let cmp_id = format!("cmp_{}", *work_seq);
+    push_block_rt(
+        rt,
         TranscriptBlock {
             id: cmp_id,
             kind: 6,
             title: if automatic {
-                format!("Auto-compacting context (≥{}% threshold)", state.settings.auto_compact_threshold)
+                format!("Auto-compacting context (≥{}% threshold)", auto_compact_threshold)
             } else {
                 "Compacting context".to_string()
             },
             subtitle: "compact".to_string(),
+            file_path: String::new(),
             body: String::new(),
             expanded: false,
             running: true,
@@ -1571,7 +2306,7 @@ fn dispatch_compaction_on_state(state: &mut App, automatic: bool) -> bool {
             turn_id: tid,
         },
     );
-    if let Some(engine) = state.engine.as_ref() {
+    if let Some(engine) = rt.engine.as_ref() {
         engine.prompt(
             "/compact Summarize our conversation, modified files, decisions made, and exact next steps concisely so we can continue cleanly with reduced context.",
             Vec::new(),
@@ -1583,15 +2318,19 @@ fn dispatch_compaction_on_state(state: &mut App, automatic: bool) -> bool {
 fn start_compaction_turn(app: &Rc<RefCell<App>>, ui: &AppWindow, automatic: bool) {
     let started = {
         let mut state = app.borrow_mut();
-        if state.engine.is_none() {
-            show_notice(ui, "OpenCode engine is not running — check opencode.exe.", true);
+        if state.active_rt().engine.is_none() {
+            show_notice(ui, "Engine is not running — restart the engine or check your installation.", true);
             return;
         }
-        if state.turns.active {
+        if state.active_rt().turns.active {
             show_notice(ui, "Wait for active turn to finish before manual compaction.", false);
             return;
         }
-        dispatch_compaction_on_state(&mut state, automatic)
+        let thresh = state.settings.auto_compact_threshold;
+        let mut seq = state.work_seq;
+        let ok = dispatch_compaction_on_rt(state.active_rt_mut(), &mut seq, thresh, automatic);
+        state.work_seq = seq;
+        ok
     };
     if started {
         ui.set_status("Compacting context…".into());
@@ -1603,10 +2342,13 @@ fn start_compaction_turn(app: &Rc<RefCell<App>>, ui: &AppWindow, automatic: bool
 fn answer_permission(app: &Rc<RefCell<App>>, ui: &AppWindow, choice: PermissionChoice) {
     {
         let mut state = app.borrow_mut();
-        let Some(pending) = state.permissions.pop_front() else {
+        state.work_seq += 1;
+        let id = format!("perm_{}", state.work_seq);
+        let rt = state.active_rt_mut();
+        let Some(pending) = rt.permissions.pop_front() else {
             return;
         };
-        if let Some(engine) = state.engine.as_ref() {
+        if let Some(engine) = rt.engine.as_ref() {
             engine.answer_permission(pending.request_id, choice);
         }
         let label = match choice {
@@ -1614,16 +2356,15 @@ fn answer_permission(app: &Rc<RefCell<App>>, ui: &AppWindow, choice: PermissionC
             PermissionChoice::AllowAlways => "Always allowed",
             PermissionChoice::Reject => "Rejected",
         };
-        state.work_seq += 1;
-        let id = format!("perm_{}", state.work_seq);
-        let tid = state.current_turn_id;
-        push_block(
-            &mut state,
+        let tid = rt.current_turn_id;
+        push_block_rt(
+            rt,
             TranscriptBlock {
                 id,
                 kind: 7,
                 title: String::new(),
                 subtitle: String::new(),
+                file_path: String::new(),
                 body: format!("{label}: {}", pending.title),
                 expanded: false,
                 running: false,
@@ -1651,56 +2392,103 @@ fn show_notice(ui: &AppWindow, text: &str, is_error: bool) {
 fn turn_failure_notice(app: &App, detail: &str) -> String {
     let lower = detail.to_ascii_lowercase();
     if lower.contains("not running") || lower.contains("could not start") {
-        return "OpenCode engine couldn't start — check that `opencode.exe` is installed.".into();
+        return "Engine couldn't start — check that the bundled engine executable is present.".into();
+    }
+    if lower.contains("rate limit") || lower.contains("429") || lower.contains("too many requests") {
+        return "Provider rate limit reached — switch models or retry in a moment.".into();
     }
     if detail.trim().is_empty() {
-        return "Turn failed — check your OpenCode model or provider configuration.".into();
+        return "Turn failed — check your model or provider configuration.".into();
     }
     if app.settings.model.is_empty() && detail.contains("credits") {
-        return "That model requires credits — click the model chip to pick a free OpenCode model.".into();
+        return "That model requires credits — click the model chip to pick a free model.".into();
     }
-    format!("Turn failed: {detail}")
+    format!("Turn failed: {}", scrub_engine_brand_for_ui(detail))
 }
 
-fn activate_workspace_folder(state: &mut App, ui: &AppWindow, folder: PathBuf, new_engine_session: bool) {
+fn activate_workspace_views_only(state: &mut App, ui: &AppWindow, folder: PathBuf) {
+    let prev_ws = state.settings.workspace();
     let folder_str = folder.display().to_string();
-    state.settings.last_workspace = folder_str.clone();
-    state.settings.recent_workspaces.retain(|w| !w.eq_ignore_ascii_case(&folder_str));
-    state.settings.recent_workspaces.insert(0, folder_str);
-    state.settings.recent_workspaces.truncate(10);
-    state.persist_settings();
-
-    state.current_rel_dir.clear();
-    state.file_filter.clear();
-    FILE_SEARCH_GEN.fetch_add(1, Ordering::SeqCst);
-    // Drop the old repository's branch data before the new refresh lands.
-    state.branch.clear();
-    state.git_branch_list.clear();
-    state.transcript_fingerprint.set(None);
-    ui.set_file_filter("".into());
-    state.selected_file_path.clear();
-    state.selected_file_preview.clear();
-    ui.set_selected_file_path("".into());
-    ui.set_selected_file_preview("".into());
-    state.blocks.clear();
-    state.compacted_block_offset = 0;
-    state.active_working_id = None;
-    state.turn_started_at = None;
-    state.turns.failed();
-    state.permissions.clear();
-    state.snapshots.clear();
-    state.expanded_diff_files.clear();
-    state.shell_cwd = folder.clone();
-    ui.set_shell_cwd(folder.display().to_string().into());
-    if new_engine_session {
-        let model = engine_model(&state.settings);
-        if let Some(engine) = state.engine.as_ref() {
-            engine.new_session(folder.clone(), model);
-        }
+    let ws_changed = folder != prev_ws;
+    let recent_changed = state
+        .settings
+        .recent_workspaces
+        .first()
+        .is_none_or(|w| !w.eq_ignore_ascii_case(&folder_str));
+    if ws_changed || recent_changed {
+        state.settings.last_workspace = folder_str.clone();
+        state.settings.recent_workspaces.retain(|w| !w.eq_ignore_ascii_case(&folder_str));
+        state.settings.recent_workspaces.insert(0, folder_str);
+        state.settings.recent_workspaces.truncate(10);
+        state.persist_settings();
     }
-    sync_workspace_views(ui, state);
-    spawn_changes_refresh(state.bg_tx.clone(), folder.clone());
-    spawn_env_info_refresh(state.bg_tx.clone(), folder);
+
+    if folder != prev_ws {
+        state.current_rel_dir.clear();
+        state.file_filter.clear();
+        FILE_SEARCH_GEN.fetch_add(1, Ordering::SeqCst);
+        // Drop the old repository's inspector data before the new refresh lands.
+        state.branch.clear();
+        state.git_branch_list.clear();
+        state.git_worktrees.clear();
+        state.is_worktree = false;
+        state.git_author.clear();
+        state.repo_instructions_text.clear();
+        state.changed_files.clear();
+        state.selected_diff_path.clear();
+        state.selected_diff_text.clear();
+        ui.set_file_filter("".into());
+        state.selected_file_path.clear();
+        state.selected_file_preview.clear();
+        ui.set_selected_file_path("".into());
+        ui.set_selected_file_preview("".into());
+        state.shell_cwd = folder.clone();
+        ui.set_shell_cwd(folder.display().to_string().into());
+        if state.pty_session.is_some() {
+            restart_pty(state, ui);
+        }
+        sync_workspace_views(ui, state);
+        spawn_changes_refresh(state.bg_tx.clone(), folder.clone());
+        spawn_env_info_refresh(state.bg_tx.clone(), folder);
+    }
+}
+
+fn open_new_session_in(
+    state: &mut App,
+    ui: &AppWindow,
+    folder: PathBuf,
+    status_msg: &str,
+) {
+    state.save_active_local_blocks();
+    let protected = state.protected_session_ids();
+    let idx = state
+        .store
+        .create_in_workspace_protected(&folder.display().to_string(), &protected);
+    state.active = idx;
+    let sid = state
+        .store
+        .sessions
+        .get(idx)
+        .map(|s| s.id.clone())
+        .unwrap_or_default();
+    state.active_key = sid.clone();
+    let mut rt = SessionRuntime::new(sid.clone(), folder.clone(), false);
+    let model = engine_model(&state.settings);
+    rt.engine = Some(engine::worker::EngineWorker::start_with(
+        engine::worker::InitialSession::New {
+            workspace: folder.clone(),
+            model,
+        },
+    ));
+    state.runtimes.insert(sid.clone(), rt);
+    state.ensure_tab_open(&sid);
+    state.record_history(&sid);
+    state.persist_sessions();
+    state.transcript_fingerprint.set(None);
+    activate_workspace_views_only(state, ui, folder);
+    sync_config_to_ui(ui, state);
+    sync_active_session_bar(ui, state);
+    ui.set_status(status_msg.into());
 }
 
 fn switch_to_session(state: &mut App, ui: &AppWindow, idx: usize, record_nav: bool) {
@@ -1711,6 +2499,8 @@ fn switch_to_session(state: &mut App, ui: &AppWindow, idx: usize, record_nav: bo
     state.persist_sessions();
     state.active = idx;
     let sid = state.store.sessions[idx].id.clone();
+    state.active_key = sid.clone();
+    state.unread_sessions.remove(&sid);
     let is_oc = state.store.sessions[idx].is_opencode;
     let cwd_str = state.store.sessions[idx].cwd.clone();
     let ws = if !cwd_str.is_empty() && PathBuf::from(&cwd_str).is_dir() {
@@ -1718,54 +2508,75 @@ fn switch_to_session(state: &mut App, ui: &AppWindow, idx: usize, record_nav: bo
     } else {
         state.settings.workspace()
     };
+
     state.ensure_tab_open(&sid);
     if record_nav {
         state.record_history(&sid);
     }
-    state.blocks.clear();
-    state.compacted_block_offset = 0;
-    state.collapsed_turns.clear();
-    state.active_working_id = None;
-    state.turn_started_at = None;
-    state.turns.failed();
-    state.permissions.clear();
-    state.last_error.clear();
-    state.snapshots.clear();
-    state.expanded_diff_files.clear();
-    state.shell_cwd = ws.clone();
-    ui.set_shell_cwd(ws.display().to_string().into());
-    if is_oc {
-        state.replaying = true;
-        state.active_session_id = Some(sid.clone());
-        if let Some(engine) = state.engine.as_ref() {
-            engine.load_session(sid, ws);
+    state.ensure_runtime_for_session(idx);
+    state.transcript_fingerprint.set(None);
+    activate_workspace_views_only(state, ui, ws.clone());
+
+    let needs_worker = state
+        .runtime(&sid)
+        .is_some_and(|rt| rt.engine.is_none());
+    let status_text: String;
+    if needs_worker {
+        let model = engine_model(&state.settings);
+        if is_oc {
+            let mut has_cached = false;
+            if let Some(rt) = state.runtime_mut(&sid) {
+                has_cached = !rt.blocks.is_empty();
+                rt.replaying = true;
+                rt.replay_clear_pending = has_cached;
+                if !has_cached {
+                    rt.blocks.clear();
+                    rt.compacted_block_offset = 0;
+                    rt.current_turn_id = 0;
+                }
+                rt.engine = Some(engine::worker::EngineWorker::start_with(
+                    engine::worker::InitialSession::Load {
+                        session_id: sid.clone(),
+                        workspace: ws.clone(),
+                        model,
+                    },
+                ));
+            }
+            status_text = if has_cached {
+                "Ready".to_string()
+            } else {
+                "Loading session…".to_string()
+            };
+        } else {
+            if let Some(rt) = state.runtime_mut(&sid) {
+                rt.engine = Some(engine::worker::EngineWorker::start_with(
+                    engine::worker::InitialSession::New {
+                        workspace: ws.clone(),
+                        model,
+                    },
+                ));
+            }
+            status_text = "Local chat ready".to_string();
         }
-        ui.set_status("Loading session…".into());
     } else {
-        state.pending_local_session_id = Some(sid.clone());
-        state.active_session_id = None;
-        let restored: Vec<TranscriptBlock> = state.store.sessions[idx]
-            .load_blocks()
-            .into_iter()
-            .map(|sb| TranscriptBlock {
-                id: sb.id,
-                kind: sb.kind,
-                title: sb.title,
-                subtitle: sb.subtitle,
-                body: sb.body,
-                expanded: sb.kind != 2,
-                running: false,
-                failed: sb.failed,
-                diff_added: sb.diff_added,
-                diff_removed: sb.diff_removed,
-                turn_id: sb.turn_id,
-            })
-            .collect();
-        let max_tid = restored.iter().map(|b| b.turn_id).max().unwrap_or(0);
-        state.blocks = restored;
-        state.current_turn_id = max_tid;
-        ui.set_status("Local chat ready".into());
+        let rt = state.active_rt();
+        status_text = if rt.compacting_turn {
+            "Compacting context…".to_string()
+        } else if !rt.permissions.is_empty() {
+            "Waiting for approval".to_string()
+        } else if rt.turns.active {
+            "Working…".to_string()
+        } else if !rt.last_error.is_empty() {
+            "Engine error".to_string()
+        } else {
+            "Ready".to_string()
+        };
     }
+
+    sync_config_to_ui(ui, state);
+    sync_active_session_bar(ui, state);
+    sync_usage_telemetry_to_ui(ui, state.active_session_id());
+    ui.set_status(status_text.into());
 }
 
 fn engine_selftest() -> Result<(), Box<dyn std::error::Error>> {
@@ -1802,7 +2613,7 @@ fn engine_selftest() -> Result<(), Box<dyn std::error::Error>> {
     let deadline = Instant::now() + Duration::from_secs(90);
     while Instant::now() < deadline {
         match engine.wait_event(Duration::from_millis(500)) {
-            Some(EngineEvent::Ready { agent, version }) => println!("ready: {agent} {version}"),
+            Some(EngineEvent::Ready { agent, version, .. }) => println!("ready: {agent} {version}"),
             Some(EngineEvent::Update(u)) => println!("update: {u:?}"),
             Some(EngineEvent::TurnDone { ok, detail, .. }) => {
                 println!("turn done: ok={ok} {detail}");
@@ -1830,72 +2641,62 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if settings.ui_theme != "modern" {
         settings.ui_theme = "modern".to_string();
     }
-    let store = core::sessions::SessionStore::load();
+    let mut store = core::sessions::SessionStore::load();
     let (bg_tx, bg_rx) = channel::<BgTaskEvent>();
-
-    let initial_tab_ids = store
-        .sessions
-        .first()
-        .map(|s| vec![s.id.clone()])
-        .unwrap_or_default();
-    let initial_history = initial_tab_ids.clone();
     let today = today_date_str();
     let restored_daily_secs = if settings.daily_date == today {
         settings.daily_secs
     } else {
         0
     };
-
-    let initial_pending_local = store
-        .sessions
-        .first()
-        .filter(|s| !s.is_opencode && s.messages.is_empty())
-        .map(|s| s.id.clone());
     let initial_ws = settings.workspace();
+    let initial_ws_str = initial_ws.display().to_string();
+
+    let (initial_active_idx, initial_key) = if let Some(pos) = store
+        .sessions
+        .iter()
+        .position(|s| {
+            !s.archived
+                && s.messages.is_empty()
+                && (!s.is_opencode || s.name.trim() == "New chat")
+        })
+    {
+        (pos, store.sessions[pos].id.clone())
+    } else {
+        let pos = store.create_in_workspace(&initial_ws_str);
+        let id = store.sessions[pos].id.clone();
+        (pos, id)
+    };
+    let initial_tab_ids = vec![initial_key.clone()];
+    let initial_history = initial_tab_ids.clone();
+    let mut initial_runtimes = BTreeMap::new();
+    initial_runtimes.insert(
+        initial_key.clone(),
+        SessionRuntime::new(initial_key.clone(), initial_ws.clone(), false),
+    );
 
     let app = Rc::new(RefCell::new(App {
         settings,
         store,
-        active: 0,
-        active_session_id: None,
-        pending_local_session_id: initial_pending_local,
+        active: initial_active_idx,
+        active_key: initial_key,
+        runtimes: initial_runtimes,
         open_tab_ids: initial_tab_ids,
         nav_history: initial_history,
         nav_cursor: 0,
         collapsed_projects: HashSet::new(),
-        collapsed_turns: HashSet::new(),
         query: String::new(),
         renaming: -1,
-        blocks: Vec::new(),
-        active_working_id: None,
-        current_turn_id: 0,
-        turn_started_at: None,
         work_seq: 0,
-        finished_runs: 0,
-        last_turn_tokens: 0,
-        last_error: String::new(),
-        compacting_turn: false,
-        compacted_since_turn: -1,
-        compacted_block_offset: 0,
-        last_user_prompt: String::new(),
-        session_stopped_banner: false,
         session_paused: false,
         daily_active_secs: restored_daily_secs,
         last_tick_at: Instant::now(),
         last_daily_save_secs: restored_daily_secs,
-        block_feedback: BTreeMap::new(),
-        diff_comments: Vec::new(),
-        expanded_tool_groups: HashSet::new(),
-        engine: None,
-        turns: TurnQueue::default(),
-        permissions: VecDeque::new(),
-        config: SessionConfigState::default(),
-        slash_commands: Vec::new(),
-        attachments: Vec::new(),
         model_query: String::new(),
         free_only: false,
         current_rel_dir: String::new(),
         file_filter: String::new(),
+        changes_filter: String::new(),
         selected_file_path: String::new(),
         selected_file_preview: String::new(),
         changed_files: Vec::new(),
@@ -1904,28 +2705,35 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         transcript_fingerprint: Cell::new(None),
         selected_diff_path: String::new(),
         selected_diff_text: String::new(),
-        terminal_entries: Vec::new(),
         providers: Vec::new(),
         mcp_servers: Vec::new(),
         skills: Vec::new(),
-        todos: Vec::new(),
-        right_tab: 0,
+        right_tab: 6,
+        open_right_tabs: vec![6],
         aux_open: true,
         is_dictating: false,
         bg_tx,
         bg_rx,
-        snapshots: core::snapshots::TurnSnapshotTracker::default(),
         shell_cwd: initial_ws,
         shell_pid: std::sync::Arc::new(std::sync::Mutex::new(None)),
         shell_history: Vec::new(),
         shell_hist_idx: 0,
         prompt_history: Vec::new(),
         prompt_hist_idx: 0,
-        expanded_diff_files: HashSet::new(),
-        usage_cost_label: String::new(),
-        cached_read_tokens: 0,
-        reasoning_tokens: 0,
-        replaying: false,
+        pty_session: None,
+        pty_rx: None,
+        pty_output: String::new(),
+        pty_running: false,
+        stderr_log: VecDeque::new(),
+        notifications: VecDeque::new(),
+        unread_sessions: HashSet::new(),
+        git_worktrees: Vec::new(),
+        is_worktree: false,
+        git_author: String::new(),
+        engine_bin_path: "Bundled AI Engine (initializing…)".to_string(),
+        repo_instructions_file: "WIGGLE.md".to_string(),
+        repo_instructions_text: String::new(),
+        settings_query: String::new(),
     }));
 
     let ui = AppWindow::new()?;
@@ -1945,11 +2753,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             core::opencode_info::sync_opencode_compaction_config(auto_compact, compact_pct)
         {
             startup_warning = Some(format!(
-                "Could not update the OpenCode compaction config: {err}"
+                "Could not update the engine compaction config: {err}"
             ));
         }
         let worker = engine::worker::EngineWorker::start(workspace, model);
-        app.borrow_mut().engine = Some(worker);
+        app.borrow_mut().active_rt_mut().engine = Some(worker);
     }
 
     {
@@ -1960,43 +2768,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         sync_static_lists(&ui, &state);
         spawn_changes_refresh(state.bg_tx.clone(), state.settings.workspace());
         spawn_env_info_refresh(state.bg_tx.clone(), state.settings.workspace());
-        ui.set_shell_cwd(state.shell_cwd.display().to_string().into());
-        ui.set_shell_running(false);
-        ui.set_status("Starting OpenCode…".into());
-        ui.set_engine_info("OpenCode ACP".into());
-    }
-    refresh(&ui, &app.borrow());
-    sync_usage_telemetry_to_ui(&ui, app.borrow().active_session_id.as_deref());
-    if let Some(warning) = startup_warning {
-        show_notice(&ui, &warning, true);
-    }
+            ui.set_shell_cwd(state.shell_cwd.display().to_string().into());
+            ui.set_shell_running(false);
+            ui.set_status("Starting Engine…".into());
+            ui.set_engine_info("Wiggle ACP".into());
+        }
+        refresh(&ui, &app.borrow());
+        sync_usage_telemetry_to_ui(&ui, app.borrow().active_session_id());
+        if let Some(warning) = startup_warning {
+            show_notice(&ui, &warning, true);
+        }
 
-    // --- Window handlers (see `wiring`) ---
-    wiring::wire_navigation(&ui, &app);
-    wiring::wire_sessions(&ui, &app);
-    wiring::wire_composer(&ui, &app);
-    wiring::wire_mentions(&ui, &app);
-    wiring::wire_model(&ui, &app);
-    wiring::wire_files(&ui, &app);
-    wiring::wire_settings(&ui, &app);
-    wiring::wire_permissions(&ui, &app);
+        // --- Window handlers (see `wiring`) ---
+        wiring::wire_navigation(&ui, &app);
+        wiring::wire_sessions(&ui, &app);
+        wiring::wire_composer(&ui, &app);
+        wiring::wire_mentions(&ui, &app);
+        wiring::wire_model(&ui, &app);
+        wiring::wire_files(&ui, &app);
+        wiring::wire_settings(&ui, &app);
+        wiring::wire_permissions(&ui, &app);
 
-    ui.show()?;
-
-    ui.on_start_drag(platform::chrome::begin_drag);
-    ui.on_minimize(platform::chrome::minimize);
-    ui.on_toggle_maximize(platform::chrome::toggle_maximize);
+        ui.on_start_drag(platform::chrome::begin_drag);
+        ui.on_minimize(platform::chrome::minimize);
+        ui.on_toggle_maximize(platform::chrome::toggle_maximize);
+    let quit_flag = Rc::new(Cell::new(false));
     {
         let app = app.clone();
+        let quit_flag = quit_flag.clone();
         ui.on_close_app(move || {
             {
                 let mut state = app.borrow_mut();
+                state.save_active_local_blocks();
+                state.persist_sessions();
                 state.settings.daily_date = today_date_str();
                 state.settings.daily_secs = state.daily_active_secs;
                 state.persist_settings();
+                state.shutdown_all_engines();
             }
+            quit_flag.set(true);
             platform::chrome::close();
-            let _ = slint::quit_event_loop();
         });
     }
 
@@ -2006,20 +2817,158 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         platform::chrome::FrameColors::from_palette(&palette)
     };
 
-    // Main UI poll timer (drains OpenCode ACP events + background shell/picker/env events + live timer)
-    let engine_timer = slint::Timer::default();
+    #[derive(Debug)]
+    enum UserEvent {
+        Tick,
+        UsageTick,
+        Ipc(String),
+        BrowserNav(String),
+        BrowserOpenUrl(String),
+    }
+
+    let event_loop = tao::event_loop::EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let window = tao::window::WindowBuilder::new()
+        .with_title("Tervixa Wiggle")
+        .with_decorations(false)
+        .with_inner_size(tao::dpi::LogicalSize::new(1360.0, 860.0))
+        .with_min_inner_size(tao::dpi::LogicalSize::new(920.0, 620.0))
+        .with_visible(false)
+        .build(&event_loop)?;
+
+    #[cfg(target_os = "windows")]
+    let hwnd_raw: isize = {
+        use tao::platform::windows::WindowExtWindows;
+        window.hwnd()
+    };
+    #[cfg(not(target_os = "windows"))]
+    let hwnd_raw: isize = 0;
+
+    let ipc_proxy = event_loop.create_proxy();
+    let shell_url = if cfg!(target_os = "windows") {
+        "http://wiggle.localhost/index.html"
+    } else {
+        "wiggle://localhost/index.html"
+    };
+    let webview = wry::WebViewBuilder::new()
+        .with_background_color((15, 15, 15, 255))
+        .with_custom_protocol("wiggle".into(), move |_webview_id, req| {
+            assets::handle_protocol_request(req)
+        })
+        .with_ipc_handler(move |req: wry::http::Request<String>| {
+            let _ = ipc_proxy.send_event(UserEvent::Ipc(req.into_body()));
+        })
+        .with_url(shell_url)
+        .build(&window)?;
+
+    let browser_profile_dir = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("TervixaWiggle")
+        .join("browser-profile");
+    let _ = std::fs::create_dir_all(&browser_profile_dir);
+    let mut browser_web_ctx = wry::WebContext::new(Some(browser_profile_dir));
+    let nav_proxy = event_loop.create_proxy();
+    let pop_proxy = event_loop.create_proxy();
+    let browser_webview = std::rc::Rc::new(
+        wry::WebViewBuilder::new_with_web_context(&mut browser_web_ctx)
+            .with_background_color((255, 255, 255, 255))
+            .with_visible(false)
+            .with_bounds(wry::Rect {
+                position: wry::dpi::Position::Logical(wry::dpi::LogicalPosition::new(0.0, 0.0)),
+                size: wry::dpi::Size::Logical(wry::dpi::LogicalSize::new(400.0, 400.0)),
+            })
+            .with_navigation_handler(move |url| {
+                if url.starts_with("http://")
+                    || url.starts_with("https://")
+                    || url.starts_with("about:")
+                {
+                    let _ = nav_proxy.send_event(UserEvent::BrowserNav(url));
+                    true
+                } else {
+                    false
+                }
+            })
+            .with_new_window_req_handler(move |url, _features| {
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    let _ = pop_proxy.send_event(UserEvent::BrowserOpenUrl(url));
+                }
+                wry::NewWindowResponse::Deny
+            })
+            .with_url("about:blank")
+            .build_as_child(&window)?,
+    );
+
     {
+        let bw = browser_webview.clone();
+        ui.on_browser_navigate(move |url| {
+            let u = url.trim();
+            if u.is_empty() {
+                let _ = bw.load_url("about:blank");
+            } else {
+                let _ = bw.load_url(u);
+            }
+        });
+    }
+    {
+        let bw = browser_webview.clone();
+        ui.on_browser_back(move || {
+            let _ = bw.evaluate_script("window.history.back()");
+        });
+    }
+    {
+        let bw = browser_webview.clone();
+        ui.on_browser_forward(move || {
+            let _ = bw.evaluate_script("window.history.forward()");
+        });
+    }
+    {
+        let bw = browser_webview.clone();
+        ui.on_browser_reload(move || {
+            let _ = bw.evaluate_script("window.location.reload()");
+        });
+    }
+    {
+        let bw = browser_webview.clone();
+        ui.on_browser_open_devtools(move || {
+            bw.open_devtools();
+        });
+    }
+    {
+        let bw = browser_webview.clone();
+        ui.on_browser_sync_rect(move |raw| {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(raw.as_str()) {
+                let visible = v.get("visible").and_then(|x| x.as_bool()).unwrap_or(false);
+                let x = v.get("x").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                let y = v.get("y").and_then(|x| x.as_f64()).unwrap_or(0.0);
+                let w = v.get("w").and_then(|x| x.as_f64()).unwrap_or(0.0).max(0.0);
+                let h = v.get("h").and_then(|x| x.as_f64()).unwrap_or(0.0).max(0.0);
+                if visible && w >= 24.0 && h >= 24.0 {
+                    let _ = bw.set_bounds(wry::Rect {
+                        position: wry::dpi::Position::Logical(wry::dpi::LogicalPosition::new(x, y)),
+                        size: wry::dpi::Size::Logical(wry::dpi::LogicalSize::new(w, h)),
+                    });
+                    let _ = bw.set_visible(true);
+                } else {
+                    let _ = bw.set_visible(false);
+                }
+            }
+        });
+    }
+
+    platform::chrome::install(hwnd_raw, ui.as_weak(), frame);
+    #[cfg(not(target_os = "windows"))]
+    window.set_visible(true);
+
+    // Main UI poll tick closure (drains OpenCode ACP events + background shell/picker/env events + live timer)
+    let mut tick_ui: Box<dyn FnMut()> = {
         let app = app.clone();
         let weak = ui.as_weak();
-        engine_timer.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(80),
-            move || {
-                let Some(ui) = weak.upgrade() else { return };
+        Box::new(move || {
+            let Some(ui) = weak.upgrade() else { return };
 
-                // 1. Update live working elapsed clock & active daily hours counter
-                let (elapsed_str, daily_label) = {
-                    let mut state = app.borrow_mut();
+            // 1. Update live working elapsed clock & active daily hours counter
+            let (elapsed_str, daily_label) = {
+                let mut state = app.borrow_mut();
                     let mut daily_updated = None;
                     if !state.session_paused && state.last_tick_at.elapsed().as_secs() >= 1 {
                         let secs = state.last_tick_at.elapsed().as_secs();
@@ -2039,21 +2988,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     } else if state.session_paused {
                         state.last_tick_at = Instant::now();
                     }
-                    let el = if let (Some(started), Some(wid)) =
-                        (state.turn_started_at, state.active_working_id.clone())
-                    {
-                        let s = format_duration(started.elapsed().as_secs());
-                        let label = format!("Working for {s}");
-                        if let Some(b) = state.blocks.iter_mut().find(|b| b.id == wid) {
-                            if b.title != label {
-                                b.title = label;
+                    let mut active_el = None;
+                    let active_key = state.active_key.clone();
+                    for (rt_key, rt) in &mut state.runtimes {
+                        if let (Some(started), Some(wid)) =
+                            (rt.turn_started_at, rt.active_working_id.clone())
+                        {
+                            let s = format_duration(started.elapsed().as_secs());
+                            let label = if rt.compacting_turn {
+                                format!("Compacting context… · {s}")
+                            } else {
+                                format!("Working for {s}")
+                            };
+                            if let Some(b) = rt.blocks.iter_mut().find(|b| b.id == wid) {
+                                if b.title != label {
+                                    b.title = label;
+                                }
+                            }
+                            if rt_key == &active_key {
+                                active_el = Some(if rt.compacting_turn {
+                                    format!("Compacting · {s}")
+                                } else {
+                                    format!("Working · {s}")
+                                });
                             }
                         }
-                        Some(format!("Working · {s}"))
-                    } else {
-                        None
-                    };
-                    (el, daily_updated)
+                    }
+                    (active_el, daily_updated)
                 };
                 if let Some(el) = elapsed_str {
                     ui.set_elapsed_label(el.into());
@@ -2077,26 +3038,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     match ev {
                         BgTaskEvent::PickedFolder(folder) => {
                             let mut state = app.borrow_mut();
-                            let idx = state.store.create_in_workspace(&folder.display().to_string());
-                            state.active = idx;
-                            let sid = state.store.sessions.get(idx).map(|s| s.id.clone()).unwrap_or_default();
-                            state.pending_local_session_id = Some(sid.clone());
-                            state.ensure_tab_open(&sid);
-                            state.record_history(&sid);
-                            state.persist_sessions();
-                            activate_workspace_folder(&mut state, &ui, folder, true);
-                            ui.set_status("Switched workspace".into());
+                            open_new_session_in(&mut state, &ui, folder, "Switched workspace");
                         }
                         BgTaskEvent::PickedFile(file) => {
                             let mut state = app.borrow_mut();
-                            if !state.attachments.contains(&file) {
-                                state.attachments.push(file);
+                            let rt = state.active_rt_mut();
+                            if !rt.attachments.contains(&file) {
+                                rt.attachments.push(file);
                             }
                         }
                         BgTaskEvent::ShellChunk { id, line } => {
                             let mut state = app.borrow_mut();
                             if let Some(entry) =
-                                state.terminal_entries.iter_mut().find(|t| t.id == id)
+                                state.active_rt_mut().terminal_entries.iter_mut().find(|t| t.id == id)
                             {
                                 if !entry.output.is_empty() {
                                     entry.output.push('\n');
@@ -2113,30 +3067,46 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                 }
                             }
                             if let Some(entry) =
-                                state.terminal_entries.iter_mut().find(|t| t.id == id)
+                                state.active_rt_mut().terminal_entries.iter_mut().find(|t| t.id == id)
                             {
                                 entry.running = false;
                                 entry.failed = !ok;
                                 entry.status = if ok { "done".into() } else { "failed".into() };
                                 entry.output = output;
                             }
-                            let still_running = state.terminal_entries.iter().any(|t| t.running);
+                            let still_running = state.active_rt().terminal_entries.iter().any(|t| t.running);
                             ui.set_shell_running(still_running);
                             spawn_changes_refresh(state.bg_tx.clone(), state.settings.workspace());
                         }
-                        BgTaskEvent::ChangesLoaded(items) => {
+                        BgTaskEvent::ChangesLoaded { root, items } => {
                             let mut state = app.borrow_mut();
-                            apply_changes_to_ui(&ui, &mut state, items);
+                            if root == state.settings.workspace() {
+                                apply_changes_to_ui(&ui, &mut state, items);
+                            }
                         }
                         BgTaskEvent::GitInfo {
                             root,
                             branch,
                             branches,
+                            worktrees,
+                            is_worktree,
+                            git_author,
+                            repo_instructions,
                         } => {
                             let mut state = app.borrow_mut();
                             if root == state.settings.workspace() {
                                 state.branch = branch;
                                 state.git_branch_list = branches;
+                                state.git_worktrees = worktrees;
+                                state.is_worktree = is_worktree;
+                                state.git_author = git_author;
+                                if let Some((fname, content)) = repo_instructions {
+                                    state.repo_instructions_file = fname;
+                                    state.repo_instructions_text = content;
+                                } else {
+                                    state.repo_instructions_file = "WIGGLE.md".to_string();
+                                    state.repo_instructions_text.clear();
+                                }
                                 apply_branch_to_ui(&ui, &state);
                             }
                         }
@@ -2175,23 +3145,74 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             providers,
                             mcp,
                             skills,
+                            engine_version,
+                            npx_available,
                         } => {
                             let mut state = app.borrow_mut();
                             state.providers = providers;
                             state.mcp_servers = mcp;
                             state.skills = skills;
+                            state.engine_bin_path = if engine_version != "unavailable" {
+                                format!("Bundled AI Engine · {engine_version}")
+                            } else {
+                                "Bundled AI Engine · not found (check installation)".to_string()
+                            };
+                            ui.set_npx_available(npx_available);
                             sync_env_lists_to_ui(&ui, &state);
                         }
                     }
                 }
 
-                // 3. Drain OpenCode ACP engine events
-                let events = match app.borrow().engine.as_ref() {
-                    Some(engine) => engine.drain(),
-                    None => Vec::new(),
+                // 2b. Drain persistent interactive ConPTY stream
+                {
+                    let mut state = app.borrow_mut();
+                    let mut pty_evs = Vec::new();
+                    if let Some(rx) = state.pty_rx.as_ref() {
+                        while let Ok(ev) = rx.try_recv() {
+                            pty_evs.push(ev);
+                        }
+                    }
+                    if !pty_evs.is_empty() {
+                        changed_ui = true;
+                        for ev in pty_evs {
+                            match ev {
+                                core::pty::PtyEvent::Output(chunk) => {
+                                    append_pty_output(&mut state, &chunk);
+                                }
+                                core::pty::PtyEvent::Exited(code) => {
+                                    state.pty_running = false;
+                                    state.pty_session = None;
+                                    state.pty_rx = None;
+                                    if let Some(c) = code {
+                                        append_pty_output(&mut state, &format!("\n[shell exited ({c})]\n"));
+                                    } else {
+                                        append_pty_output(&mut state, "\n[shell exited]\n");
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Drain OpenCode ACP engine events from all live parallel workers
+                let drained: Vec<(String, Vec<EngineEvent>)> = {
+                    let state = app.borrow();
+                    state
+                        .runtimes
+                        .iter()
+                        .filter_map(|(key, rt)| {
+                            let engine = rt.engine.as_ref()?;
+                            let evs = engine.drain();
+                            if evs.is_empty() {
+                                None
+                            } else {
+                                Some((key.clone(), evs))
+                            }
+                        })
+                        .collect()
                 };
-                if events.is_empty() {
-                    if changed_ui || app.borrow().turn_started_at.is_some() {
+                if drained.is_empty() {
+                    if changed_ui || app.borrow().active_rt().turn_started_at.is_some() {
                         refresh(&ui, &app.borrow());
                     }
                     return;
@@ -2205,345 +3226,498 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 {
                     let mut state = app.borrow_mut();
-                    for event in events {
-                        match event {
-                            EngineEvent::Ready { agent, version } => {
-                                ui.set_engine_info(format!("{agent} {version} · ACP").into());
-                                status = Some(format!("{agent} {version} · ready"));
-                            }
-                            EngineEvent::SessionReady {
-                                session_id,
-                                config,
-                                replayed,
-                            } => {
-                                state.replaying = false;
-                                state.active_session_id = Some(session_id.clone());
-                                if !config.models.is_empty()
-                                    || !config.efforts.is_empty()
-                                    || !config.modes.is_empty()
-                                {
-                                    state.config = config;
-                                    refresh_config = true;
+                    for (worker_key, events) in drained {
+                        let mut current_key = worker_key;
+                        for event in events {
+                            let is_active = current_key == state.active_key;
+                            match event {
+                                EngineEvent::Ready {
+                                    agent,
+                                    version,
+                                    supports_steering,
+                                } => {
+                                    let display_agent = if agent.to_ascii_lowercase().contains("opencode") {
+                                        "Wiggle Engine"
+                                    } else {
+                                        agent.as_str()
+                                    };
+                                    let info = format!("{display_agent} {version} · ACP");
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        rt.supports_steering = supports_steering;
+                                        rt.engine_info_label = info.clone();
+                                    }
+                                    if is_active {
+                                        ui.set_engine_info(info.into());
+                                        status = Some(format!("{display_agent} {version} · ready"));
+                                    }
                                 }
-                                let cwd = state.settings.workspace().display().to_string();
-                                if !replayed {
-                                    let upgraded = if let Some(local_id) = state.pending_local_session_id.take() {
-                                        if let Some(pos) = state.store.sessions.iter().position(|s| s.id == local_id) {
-                                            state.store.sessions[pos].id = session_id.clone();
-                                            state.store.sessions[pos].is_opencode = true;
-                                            state.store.sessions[pos].cwd = cwd.clone();
-                                            for tab in &mut state.open_tab_ids {
-                                                if *tab == local_id {
-                                                    *tab = session_id.clone();
+                                EngineEvent::SessionReady {
+                                    session_id,
+                                    config,
+                                    replayed,
+                                } => {
+                                    let effort_pref = state.settings.effort.trim().to_string();
+                                    let rt_cwd = state
+                                        .runtime(&current_key)
+                                        .map(|rt| rt.cwd.display().to_string())
+                                        .unwrap_or_else(|| state.settings.workspace().display().to_string());
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        rt.replaying = false;
+                                        rt.replay_clear_pending = false;
+                                        if !config.models.is_empty()
+                                            || !config.efforts.is_empty()
+                                            || !config.modes.is_empty()
+                                        {
+                                            rt.config = config;
+                                            if is_active {
+                                                refresh_config = true;
+                                            }
+                                        }
+                                        if !effort_pref.is_empty() {
+                                            if let Some(found) = rt.config.efforts.iter().find(|e| {
+                                                e.value.eq_ignore_ascii_case(&effort_pref)
+                                                    || e.name.eq_ignore_ascii_case(&effort_pref)
+                                            }) {
+                                                let target_val = found.value.clone();
+                                                if rt.config.current_effort != target_val {
+                                                    rt.config.current_effort = target_val.clone();
+                                                    if let Some(engine) = rt.engine.as_ref() {
+                                                        engine.set_config("effort", target_val);
+                                                    }
+                                                    if is_active {
+                                                        refresh_config = true;
+                                                    }
                                                 }
                                             }
-                                            for hist in &mut state.nav_history {
-                                                if *hist == local_id {
-                                                    *hist = session_id.clone();
+                                        }
+                                    }
+                                    if !replayed {
+                                        state.migrate_session_key(&current_key, &session_id, &rt_cwd);
+                                        current_key = session_id.clone();
+                                        state.ensure_tab_open(&current_key);
+                                        if state.active_key == current_key {
+                                            state.record_history(&current_key);
+                                        }
+                                        state.persist_sessions();
+                                    } else {
+                                        if let Some(rt) = state.runtime_mut(&current_key) {
+                                            rt.is_remote_bound = true;
+                                            for b in &rt.blocks {
+                                                if b.kind == 1 && !b.running && b.turn_id > 0 {
+                                                    rt.collapsed_turns.insert(b.turn_id);
                                                 }
                                             }
-                                            Some(pos)
-                                        } else {
-                                            None
                                         }
-                                    } else {
-                                        None
-                                    };
-                                    let idx = upgraded.unwrap_or_else(|| {
-                                        state.store.upsert_opencode(
-                                            &session_id,
-                                            "New chat",
-                                            &cwd,
-                                            0,
-                                        )
-                                    });
-                                    state.active = idx;
-                                    state.ensure_tab_open(&session_id);
-                                    state.record_history(&session_id);
-                                    state.persist_sessions();
-                                } else {
-                                    state.pending_local_session_id = None;
-                                    state.ensure_tab_open(&session_id);
-                                    refresh_todos = true;
-                                }
-                                status = Some("Ready".to_string());
-                            }
-                            EngineEvent::ConfigUpdated(config) => {
-                                if !config.models.is_empty() {
-                                    state.config.models = config.models;
-                                }
-                                if !config.current_model.is_empty() {
-                                    state.config.current_model = config.current_model;
-                                }
-                                if !config.efforts.is_empty() {
-                                    state.config.efforts = config.efforts;
-                                }
-                                if !config.current_effort.is_empty() {
-                                    state.config.current_effort = config.current_effort;
-                                }
-                                if !config.modes.is_empty() {
-                                    state.config.modes = config.modes;
-                                }
-                                if !config.current_mode.is_empty() {
-                                    state.config.current_mode = config.current_mode;
-                                }
-                                refresh_config = true;
-                            }
-                            EngineEvent::CommandsUpdated(cmds) => {
-                                state.slash_commands = cmds;
-                                ui.set_slash_commands(ModelRc::new(VecModel::from(
-                                    build_slash_commands(&state, ""),
-                                )));
-                            }
-                            EngineEvent::SessionsListed(remote_sessions) => {
-                                let ws_now = state.settings.workspace();
-                                let ws_now = ws_now.to_string_lossy().to_string();
-                                for rs in remote_sessions.into_iter().take(24) {
-                                    // The engine lists every workspace it knows; an
-                                    // empty cwd means the engine did not say, so
-                                    // it is kept as a session for this workspace.
-                                    let here = rs.cwd.trim().is_empty()
-                                        || rs.cwd.eq_ignore_ascii_case(&ws_now);
-                                    if !here {
-                                        continue;
-                                    }
-                                    let stamp =
-                                        core::sessions::iso_to_epoch_millis(&rs.updated_at)
-                                            .unwrap_or(0);
-                                    state.store.upsert_opencode(
-                                        &rs.session_id,
-                                        &rs.title,
-                                        &rs.cwd,
-                                        stamp,
-                                    );
-                                }
-                                state.persist_sessions();
-                            }
-                            EngineEvent::PlanUpdated(items) => {
-                                state.todos = items;
-                                refresh_todos = false;
-                            }
-                            EngineEvent::SessionInfoUpdate { title, retry } => {
-                                if let Some(t) = title {
-                                    let idx = state.active;
-                                    state.store.rename(idx, &t);
-                                    state.persist_sessions();
-                                }
-                                if let Some(r) = retry {
-                                    status = Some(r);
-                                }
-                            }
-                            EngineEvent::Update(upd) => {
-                                apply_stream_update(&mut state, upd);
-                            }
-                            EngineEvent::Permission {
-                                request_id,
-                                session: _,
-                                title,
-                                kind,
-                                detail,
-                                diff_preview,
-                                has_always,
-                                options,
-                            } => {
-                                let is_question = kind == "question"
-                                    || options.iter().any(|o| {
-                                        !matches!(
-                                            o.kind.as_str(),
-                                            "allow_once"
-                                                | "allow_always"
-                                                | "reject_once"
-                                                | "reject_always"
-                                        )
-                                    });
-                                if state.settings.approval_mode == "auto" && !is_question {
-                                    let choice = if has_always {
-                                        PermissionChoice::AllowAlways
-                                    } else {
-                                        PermissionChoice::AllowOnce
-                                    };
-                                    if let Some(engine) = state.engine.as_ref() {
-                                        engine.answer_permission(request_id, choice);
-                                    }
-                                    state.work_seq += 1;
-                                    let id = format!("auto_{}", state.work_seq);
-                                    let tid = state.current_turn_id;
-                                    push_block(
-                                        &mut state,
-                                        TranscriptBlock {
-                                            id,
-                                            kind: 7,
-                                            title: String::new(),
-                                            subtitle: String::new(),
-                                            body: format!("Mission auto-approved: {title}"),
-                                            expanded: false,
-                                            running: false,
-                                            failed: false,
-                                            diff_added: 0,
-                                            diff_removed: 0,
-                                            turn_id: tid,
-                                        },
-                                    );
-                                } else {
-                                    state.permissions.push_back(PendingPermission {
-                                        request_id,
-                                        kind,
-                                        title,
-                                        detail,
-                                        diff_preview,
-                                        has_always,
-                                        options,
-                                    });
-                                    status = Some(
-                                        if is_question {
-                                            "Waiting for answer"
-                                        } else {
-                                            "Waiting for approval"
-                                        }
-                                        .to_string(),
-                                    );
-                                }
-                            }
-                            EngineEvent::TurnDone {
-                                ok,
-                                stop_reason: _,
-                                detail,
-                                total_tokens,
-                                input_tokens,
-                                output_tokens,
-                                cached_read_tokens,
-                                reasoning_tokens,
-                                cost_label,
-                            } => {
-                                let elapsed = state
-                                    .turn_started_at
-                                    .take()
-                                    .map(|s| format_duration(s.elapsed().as_secs()))
-                                    .unwrap_or_else(|| "0s".to_string());
-                                let was_compacting = state.compacting_turn;
-                                state.compacting_turn = false;
-                                if was_compacting {
-                                    let mut summary_len = 0usize;
-                                    if let Some(cmp) = state
-                                        .blocks
-                                        .iter_mut()
-                                        .rev()
-                                        .find(|b| b.kind == 6 && b.subtitle == "compact")
-                                    {
-                                        cmp.running = false;
-                                        cmp.failed = !ok;
-                                        cmp.title = if ok {
-                                            "Compacted context".to_string()
-                                        } else {
-                                            "Context compaction failed".to_string()
-                                        };
-                                        summary_len = cmp.body.len();
-                                    }
-                                    if let Some(wid) = state.active_working_id.take() {
-                                        if let Some(b) = state.blocks.iter_mut().find(|b| b.id == wid) {
-                                            b.running = false;
-                                            b.failed = !ok;
-                                            b.title = if ok {
-                                                format!("Compacted context · {elapsed}")
-                                            } else {
-                                                format!("Compaction stopped after {elapsed}")
-                                            };
+                                        state.save_local_blocks_for(&current_key);
+                                        state.persist_sessions();
+                                        state.ensure_tab_open(&current_key);
+                                        if is_active {
+                                            refresh_todos = true;
                                         }
                                     }
-                                    if ok {
-                                        let (_, cap, _) = context_usage_stats(&state);
-                                        let post_tokens = (summary_len / 4).max(1_500).min(cap / 3) as u64;
-                                        state.last_turn_tokens = post_tokens;
-                                        state.compacted_since_turn = state.current_turn_id;
-                                        state.compacted_block_offset = state.blocks.len();
-                                    }
-                                } else if let Some(wid) = state.active_working_id.take() {
-                                    if let Some(b) = state.blocks.iter_mut().find(|b| b.id == wid) {
-                                        b.running = false;
-                                        b.failed = !ok;
-                                        b.title = if ok {
-                                            format!("Worked for {elapsed}")
-                                        } else {
-                                            format!("Stopped after {elapsed}")
-                                        };
-                                        if total_tokens > 0 {
-                                            b.subtitle = format!("{total_tokens} tokens");
-                                        }
-                                    }
-                                }
-                                for b in &mut state.blocks {
-                                    if b.running {
-                                        b.running = false;
-                                    }
-                                }
-                                if !was_compacting && total_tokens > 0 {
-                                    state.last_turn_tokens = total_tokens;
-                                    if cached_read_tokens > 0 {
-                                        state.cached_read_tokens = cached_read_tokens;
-                                    }
-                                    if reasoning_tokens > 0 {
-                                        state.reasoning_tokens = reasoning_tokens;
-                                    }
-                                    if !cost_label.is_empty() {
-                                        state.usage_cost_label = cost_label.clone();
-                                    }
-                                    let mut summary = format!(
-                                        "Last turn: {total_tokens} ({input_tokens} in / {output_tokens} out"
-                                    );
-                                    if cached_read_tokens > 0 {
-                                        summary.push_str(&format!(" / {cached_read_tokens} cached"));
-                                    }
-                                    if reasoning_tokens > 0 {
-                                        summary.push_str(&format!(" / {reasoning_tokens} reason"));
-                                    }
-                                    summary.push(')');
-                                    if !cost_label.is_empty() {
-                                        summary.push_str(&format!(" · {cost_label}"));
-                                    }
-                                    ui.set_tokens_label(summary.into());
-                                }
-                                if ok {
-                                    state.finished_runs += 1;
-                                } else {
-                                    state.last_error = detail.clone();
-                                }
-                                state.permissions.clear();
-                                state.save_active_local_blocks();
-                                state.persist_sessions();
-                                refresh_git = true;
-                                refresh_todos = true;
-                                if ok {
-                                    notice = Some((String::new(), false));
-                                } else {
-                                    notice = Some((turn_failure_notice(&state, &detail), true));
-                                }
-
-                                // Proactive early compaction: compact at 80% threshold instead of waiting until context is full!
-                                if ok && !was_compacting && should_auto_compact(&state) {
-                                    if dispatch_compaction_on_state(&mut state, true) {
-                                        status = Some("Auto-compacting context (early threshold)…".to_string());
-                                        ui.set_elapsed_label("Compacting · 0s".into());
-                                    } else {
-                                        state.turns.active = false;
+                                    if current_key == state.active_key {
+                                        state.unread_sessions.remove(&current_key);
                                         status = Some("Ready".to_string());
-                                        ui.set_elapsed_label("".into());
                                     }
-                                } else {
-                                    match state.turns.finished() {
-                                        Some((next_prompt, next_att)) => {
-                                            state.work_seq += 1;
-                                            state.current_turn_id += 1;
-                                            let tid = state.current_turn_id;
-                                            let work_id = format!("work_{}", state.work_seq);
-                                            state.active_working_id = Some(work_id.clone());
-                                            state.turn_started_at = Some(Instant::now());
-                                            push_block(
-                                                &mut state,
+                                }
+                                EngineEvent::ConfigUpdated(config) => {
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        if !config.models.is_empty() {
+                                            rt.config.models = config.models;
+                                        }
+                                        if !config.current_model.is_empty() {
+                                            rt.config.current_model = config.current_model;
+                                        }
+                                        if !config.efforts.is_empty() {
+                                            rt.config.efforts = config.efforts;
+                                        }
+                                        if !config.current_effort.is_empty() {
+                                            rt.config.current_effort = config.current_effort;
+                                        }
+                                        if !config.modes.is_empty() {
+                                            rt.config.modes = config.modes;
+                                        }
+                                        if !config.current_mode.is_empty() {
+                                            rt.config.current_mode = config.current_mode;
+                                        }
+                                    }
+                                    if is_active {
+                                        refresh_config = true;
+                                    }
+                                }
+                                EngineEvent::CommandsUpdated(cmds) => {
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        rt.slash_commands = cmds;
+                                    }
+                                    if is_active {
+                                        ui.set_slash_commands(ModelRc::new(VecModel::from(
+                                            build_slash_commands(&state, ""),
+                                        )));
+                                    }
+                                }
+                                EngineEvent::SessionsListed(remote_sessions) => {
+                                    let rt_ws = state
+                                        .runtime(&current_key)
+                                        .map(|rt| rt.cwd.to_string_lossy().to_string())
+                                        .unwrap_or_else(|| state.settings.workspace().to_string_lossy().to_string());
+                                    let active_ws = state.settings.workspace().to_string_lossy().to_string();
+                                    let protected = state.protected_session_ids();
+                                    for rs in remote_sessions.into_iter().take(24) {
+                                        let here = rs.cwd.trim().is_empty()
+                                            || rs.cwd.eq_ignore_ascii_case(&rt_ws)
+                                            || rs.cwd.eq_ignore_ascii_case(&active_ws);
+                                        if !here {
+                                            continue;
+                                        }
+                                        let tracked_nonempty = state
+                                            .store
+                                            .sessions
+                                            .iter()
+                                            .any(|s| s.id == rs.session_id && !s.messages.is_empty());
+                                        if core::sessions::is_auto_placeholder_title(&rs.title)
+                                            && !protected.contains(&rs.session_id)
+                                            && !tracked_nonempty
+                                        {
+                                            continue;
+                                        }
+                                        let stamp =
+                                            core::sessions::iso_to_epoch_millis(&rs.updated_at)
+                                                .unwrap_or(0);
+                                        state.store.upsert_opencode_protected(
+                                            &rs.session_id,
+                                            &rs.title,
+                                            &rs.cwd,
+                                            stamp,
+                                            &protected,
+                                        );
+                                    }
+                                    state.store.prune_auto_placeholders(&protected);
+                                    state.reconcile_active_index();
+                                    state.persist_sessions();
+                                }
+                                EngineEvent::PlanUpdated(items) => {
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        rt.todos = items;
+                                    }
+                                    if is_active {
+                                        refresh_todos = false;
+                                    }
+                                }
+                                EngineEvent::SessionInfoUpdate { title, retry } => {
+                                    if let Some(t) = title {
+                                        if let Some(pos) = state
+                                            .store
+                                            .sessions
+                                            .iter()
+                                            .position(|s| s.id == current_key)
+                                        {
+                                            state.store.rename(pos, &t);
+                                            state.persist_sessions();
+                                        }
+                                    }
+                                    if is_active {
+                                        if let Some(r) = retry {
+                                            status = Some(r);
+                                        }
+                                    }
+                                }
+                                EngineEvent::SessionLoadFailed(err) => {
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        rt.replaying = false;
+                                        rt.replay_clear_pending = false;
+                                        rt.last_error = err.clone();
+                                    }
+                                    if is_active {
+                                        notice = Some((format!("Could not reload remote session: {err}"), true));
+                                        status = Some("Local view ready".to_string());
+                                    }
+                                }
+                                EngineEvent::ModeUpdated(mode) => {
+                                    if !mode.is_empty() {
+                                        if let Some(rt) = state.runtime_mut(&current_key) {
+                                            rt.config.current_mode = mode;
+                                        }
+                                        if is_active {
+                                            refresh_config = true;
+                                        }
+                                    }
+                                }
+                                EngineEvent::StderrLine(line) => {
+                                    if is_active {
+                                        state.push_stderr(&line);
+                                    } else {
+                                        let tag = state.session_label(&current_key);
+                                        state.push_stderr(&format!("[{tag}] {line}"));
+                                    }
+                                }
+                                EngineEvent::Update(upd) => {
+                                    let mut seq = state.work_seq;
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        if rt.replaying && rt.replay_clear_pending {
+                                            rt.blocks.clear();
+                                            rt.compacted_block_offset = 0;
+                                            rt.current_turn_id = 0;
+                                            rt.replay_clear_pending = false;
+                                        }
+                                        apply_stream_update_rt(rt, &mut seq, upd);
+                                    }
+                                    state.work_seq = seq;
+                                }
+                                EngineEvent::Permission {
+                                    request_id,
+                                    session: _,
+                                    title,
+                                    kind,
+                                    detail,
+                                    diff_preview,
+                                    has_always,
+                                    options,
+                                } => {
+                                    let is_question = kind == "question"
+                                        || options.iter().any(|o| {
+                                            !matches!(
+                                                o.kind.as_str(),
+                                                "allow_once"
+                                                    | "allow_always"
+                                                    | "reject_once"
+                                                    | "reject_always"
+                                            )
+                                        });
+                                    if state.settings.approval_mode == "auto" && !is_question {
+                                        let choice = if has_always {
+                                            PermissionChoice::AllowAlways
+                                        } else {
+                                            PermissionChoice::AllowOnce
+                                        };
+                                        state.work_seq += 1;
+                                        let id = format!("auto_{}", state.work_seq);
+                                        if let Some(rt) = state.runtime_mut(&current_key) {
+                                            if let Some(engine) = rt.engine.as_ref() {
+                                                engine.answer_permission(request_id, choice);
+                                            }
+                                            let tid = rt.current_turn_id;
+                                            push_block_rt(
+                                                rt,
+                                                TranscriptBlock {
+                                                    id,
+                                                    kind: 7,
+                                                    title: String::new(),
+                                                    subtitle: String::new(),
+                                                    file_path: String::new(),
+                                                    body: format!("Mission auto-approved: {title}"),
+                                                    expanded: false,
+                                                    running: false,
+                                                    failed: false,
+                                                    diff_added: 0,
+                                                    diff_removed: 0,
+                                                    turn_id: tid,
+                                                },
+                                            );
+                                        }
+                                    } else {
+                                        let label = state.session_label(&current_key);
+                                        let notif_title = if is_question {
+                                            if is_active {
+                                                "Question waiting".to_string()
+                                            } else {
+                                                format!("Question · {label}")
+                                            }
+                                        } else if is_active {
+                                            "Approval needed".to_string()
+                                        } else {
+                                            format!("Approval needed · {label}")
+                                        };
+                                        state.push_notification(&notif_title, &title, "warning");
+                                        if !is_active {
+                                            state.unread_sessions.insert(current_key.clone());
+                                        }
+                                        if let Some(rt) = state.runtime_mut(&current_key) {
+                                            rt.permissions.push_back(PendingPermission {
+                                                request_id,
+                                                kind,
+                                                title,
+                                                detail,
+                                                diff_preview,
+                                                has_always,
+                                                options,
+                                            });
+                                        }
+                                        if is_active {
+                                            status = Some(
+                                                if is_question {
+                                                    "Waiting for answer"
+                                                } else {
+                                                    "Waiting for approval"
+                                                }
+                                                .to_string(),
+                                            );
+                                        }
+                                    }
+                                }
+                                EngineEvent::TurnDone {
+                                    ok,
+                                    stop_reason: _,
+                                    detail,
+                                    total_tokens,
+                                    input_tokens,
+                                    output_tokens,
+                                    cached_read_tokens,
+                                    reasoning_tokens,
+                                    cost_label,
+                                } => {
+                                    let session_label = state.session_label(&current_key);
+                                    let auto_compact = state.settings.auto_compact;
+                                    let compact_threshold = state.settings.auto_compact_threshold;
+                                    let fallback_model = state.settings.model.clone();
+                                    let mut seq = state.work_seq;
+                                    let failure_notice = turn_failure_notice(&state, &detail);
+
+                                    let mut outcome_elapsed = "0s".to_string();
+                                    let mut outcome_was_compacting = false;
+                                    let mut started_followup = false;
+                                    let mut started_compact = false;
+                                    let mut engine_missing = false;
+                                    let mut tokens_ui_label: Option<String> = None;
+
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        let elapsed = rt
+                                            .turn_started_at
+                                            .take()
+                                            .map(|s| format_duration(s.elapsed().as_secs()))
+                                            .unwrap_or_else(|| "0s".to_string());
+                                        outcome_elapsed = elapsed.clone();
+                                        let was_compacting = rt.compacting_turn;
+                                        outcome_was_compacting = was_compacting;
+                                        rt.compacting_turn = false;
+                                        if was_compacting {
+                                            let mut summary_len = 0usize;
+                                            if let Some(cmp) = rt
+                                                .blocks
+                                                .iter_mut()
+                                                .rev()
+                                                .find(|b| b.kind == 6 && b.subtitle == "compact")
+                                            {
+                                                cmp.running = false;
+                                                cmp.failed = !ok;
+                                                cmp.title = if ok {
+                                                    "Compacted context".to_string()
+                                                } else {
+                                                    "Context compaction failed".to_string()
+                                                };
+                                                summary_len = cmp.body.len();
+                                            }
+                                            if let Some(wid) = rt.active_working_id.take() {
+                                                if let Some(b) = rt.blocks.iter_mut().find(|b| b.id == wid) {
+                                                    b.running = false;
+                                                    b.failed = !ok;
+                                                    b.title = if ok {
+                                                        format!("Compacted context · {elapsed}")
+                                                    } else {
+                                                        format!("Compaction stopped after {elapsed}")
+                                                    };
+                                                }
+                                            }
+                                            if ok {
+                                                let (_, cap, _) =
+                                                    context_usage_stats_rt(rt, fallback_model.as_str());
+                                                let post_tokens =
+                                                    (summary_len / 4).max(1_500).min(cap / 3) as u64;
+                                                rt.last_turn_tokens = post_tokens;
+                                                rt.compacted_since_turn = rt.current_turn_id;
+                                                rt.compacted_block_offset = rt.blocks.len();
+                                            }
+                                        } else if let Some(wid) = rt.active_working_id.take() {
+                                            let mut finished_tid = 0;
+                                            if let Some(b) = rt.blocks.iter_mut().find(|b| b.id == wid) {
+                                                b.running = false;
+                                                b.failed = !ok;
+                                                b.expanded = false;
+                                                finished_tid = b.turn_id;
+                                                b.title = if ok {
+                                                    format!("Worked for {elapsed}")
+                                                } else {
+                                                    format!("Stopped after {elapsed}")
+                                                };
+                                                if total_tokens > 0 {
+                                                    b.subtitle = format!("{total_tokens} tokens");
+                                                }
+                                            }
+                                            if finished_tid > 0 {
+                                                rt.collapsed_turns.insert(finished_tid);
+                                            }
+                                        }
+                                        for b in &mut rt.blocks {
+                                            if b.running {
+                                                b.running = false;
+                                            }
+                                        }
+                                        if !was_compacting && total_tokens > 0 {
+                                            rt.last_turn_tokens = total_tokens;
+                                            if cached_read_tokens > 0 {
+                                                rt.cached_read_tokens = cached_read_tokens;
+                                            }
+                                            if reasoning_tokens > 0 {
+                                                rt.reasoning_tokens = reasoning_tokens;
+                                            }
+                                            if !cost_label.is_empty() {
+                                                rt.usage_cost_label = cost_label.clone();
+                                            }
+                                            let mut summary = format!(
+                                                "Last turn: {total_tokens} ({input_tokens} in / {output_tokens} out"
+                                            );
+                                            if cached_read_tokens > 0 {
+                                                summary.push_str(&format!(" / {cached_read_tokens} cached"));
+                                            }
+                                            if reasoning_tokens > 0 {
+                                                summary.push_str(&format!(" / {reasoning_tokens} reason"));
+                                            }
+                                            summary.push(')');
+                                            if !cost_label.is_empty() {
+                                                summary.push_str(&format!(" · {cost_label}"));
+                                            }
+                                            tokens_ui_label = Some(summary);
+                                        }
+                                        if ok {
+                                            rt.finished_runs += 1;
+                                        } else {
+                                            rt.last_error = detail.clone();
+                                        }
+                                        rt.permissions.clear();
+
+                                        if ok
+                                            && !was_compacting
+                                            && should_auto_compact_rt(
+                                                rt,
+                                                auto_compact,
+                                                compact_threshold,
+                                                fallback_model.as_str(),
+                                            )
+                                        {
+                                            if dispatch_compaction_on_rt(
+                                                rt,
+                                                &mut seq,
+                                                compact_threshold,
+                                                true,
+                                            ) {
+                                                started_compact = true;
+                                            } else {
+                                                rt.turns.active = false;
+                                            }
+                                        } else if let Some((next_prompt, next_att)) = rt.turns.finished() {
+                                            seq += 1;
+                                            rt.current_turn_id += 1;
+                                            let tid = rt.current_turn_id;
+                                            let work_id = format!("work_{seq}");
+                                            rt.active_working_id = Some(work_id.clone());
+                                            rt.turn_started_at = Some(Instant::now());
+                                            push_block_rt(
+                                                rt,
                                                 TranscriptBlock {
                                                     id: work_id,
                                                     kind: 1,
                                                     title: "Working for 0s".to_string(),
                                                     subtitle: String::new(),
+                                                    file_path: String::new(),
                                                     body: String::new(),
                                                     expanded: true,
                                                     running: true,
@@ -2553,94 +3727,190 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                                     turn_id: tid,
                                                 },
                                             );
-                                            if let Some(engine) = state.engine.as_ref() {
+                                            if let Some(engine) = rt.engine.as_ref() {
                                                 engine.prompt(next_prompt, next_att);
-                                                status = Some("Working…".to_string());
+                                                started_followup = true;
                                             } else {
-                                                state.turns.failed();
-                                                status = Some("Engine error".to_string());
+                                                rt.turns.failed();
+                                                engine_missing = true;
                                             }
                                         }
-                                        None => {
-                                            status = Some(if was_compacting && ok { "Context compacted" } else { "Ready" }.to_string());
+                                    }
+                                    state.work_seq = seq;
+
+                                    if ok {
+                                        if outcome_was_compacting {
+                                            state.push_notification(
+                                                "Context compacted",
+                                                &format!("{session_label} · Finished in {outcome_elapsed}"),
+                                                "info",
+                                            );
+                                        } else if state.settings.notifications_badge {
+                                            state.push_notification(
+                                                "Turn completed",
+                                                &format!("{session_label} · {outcome_elapsed}"),
+                                                "success",
+                                            );
+                                        }
+                                    } else {
+                                        state.push_notification("Turn failed", &failure_notice, "error");
+                                    }
+                                    if !is_active {
+                                        state.unread_sessions.insert(current_key.clone());
+                                    }
+                                    state.save_local_blocks_for(&current_key);
+                                    state.persist_sessions();
+
+                                    if is_active {
+                                        if let Some(summary) = tokens_ui_label {
+                                            ui.set_tokens_label(summary.into());
+                                        }
+                                        refresh_git = true;
+                                        refresh_todos = true;
+                                        if ok {
+                                            notice = Some((String::new(), false));
+                                        } else {
+                                            notice = Some((failure_notice, true));
+                                        }
+                                        if started_compact {
+                                            status = Some("Auto-compacting context (early threshold)…".to_string());
+                                            ui.set_elapsed_label("Compacting · 0s".into());
+                                        } else if started_followup {
+                                            status = Some("Working…".to_string());
+                                        } else if engine_missing {
+                                            status = Some("Engine error".to_string());
+                                        } else {
+                                            status = Some(
+                                                if outcome_was_compacting && ok {
+                                                    "Context compacted"
+                                                } else {
+                                                    "Ready"
+                                                }
+                                                .to_string(),
+                                            );
                                             ui.set_elapsed_label("".into());
                                         }
                                     }
                                 }
-                            }
-                            EngineEvent::Diagnostic(raw) => {
-                                state.work_seq += 1;
-                                let id = format!("diag_{}", state.work_seq);
-                                let tid = state.current_turn_id;
-                                push_block(
-                                    &mut state,
-                                    TranscriptBlock {
-                                        id,
-                                        kind: 7,
-                                        title: String::new(),
-                                        subtitle: String::new(),
-                                        body: format!("opencode · {raw}"),
-                                        expanded: false,
-                                        running: false,
-                                        failed: false,
-                                        diff_added: 0,
-                                        diff_removed: 0,
-                                        turn_id: tid,
-                                    },
-                                );
-                            }
-                            EngineEvent::UsageUpdate { used, size, cached_read, reasoning, cost_label } => {
-                                if used > 0 {
-                                    state.last_turn_tokens = used;
+                                EngineEvent::Diagnostic(raw) => {
+                                    state.work_seq += 1;
+                                    let id = format!("diag_{}", state.work_seq);
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        let tid = rt.current_turn_id;
+                                        push_block_rt(
+                                            rt,
+                                            TranscriptBlock {
+                                                id,
+                                                kind: 7,
+                                                title: String::new(),
+                                                subtitle: String::new(),
+                                                file_path: String::new(),
+                                                body: format!("engine · {}", scrub_engine_brand_for_ui(&raw)),
+                                                expanded: false,
+                                                running: false,
+                                                failed: false,
+                                                diff_added: 0,
+                                                diff_removed: 0,
+                                                turn_id: tid,
+                                            },
+                                        );
+                                    }
                                 }
-                                if cached_read > 0 {
-                                    state.cached_read_tokens = cached_read;
+                                EngineEvent::UsageUpdate {
+                                    used,
+                                    size,
+                                    cached_read,
+                                    reasoning,
+                                    cost_label,
+                                } => {
+                                    let mut ui_summary: Option<String> = None;
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        if used > 0 {
+                                            rt.last_turn_tokens = used;
+                                        }
+                                        if size > 0 {
+                                            rt.context_window_tokens = size;
+                                        }
+                                        if cached_read > 0 {
+                                            rt.cached_read_tokens = cached_read;
+                                        }
+                                        if reasoning > 0 {
+                                            rt.reasoning_tokens = reasoning;
+                                        }
+                                        if !cost_label.is_empty() {
+                                            rt.usage_cost_label = cost_label;
+                                        }
+                                        if is_active && used > 0 {
+                                            let mut parts = if size > 0 {
+                                                vec![format!("Context: {used} / {size}")]
+                                            } else {
+                                                vec![format!("Context: {used} tokens")]
+                                            };
+                                            if rt.cached_read_tokens > 0 {
+                                                parts.push(format!("{} cached", rt.cached_read_tokens));
+                                            }
+                                            if rt.reasoning_tokens > 0 {
+                                                parts.push(format!("{} reason", rt.reasoning_tokens));
+                                            }
+                                            if !rt.usage_cost_label.is_empty() {
+                                                parts.push(rt.usage_cost_label.clone());
+                                            }
+                                            ui_summary = Some(parts.join(" · "));
+                                        }
+                                    }
+                                    if let Some(label) = ui_summary {
+                                        ui.set_tokens_label(label.into());
+                                    }
                                 }
-                                if reasoning > 0 {
-                                    state.reasoning_tokens = reasoning;
-                                }
-                                if !cost_label.is_empty() {
-                                    state.usage_cost_label = cost_label;
-                                }
-                                if used > 0 {
-                                    let mut parts = if size > 0 {
-                                        vec![format!("Context: {used} / {size}")]
+                                EngineEvent::Failed(err) => {
+                                    let msg = turn_failure_notice(&state, &err);
+                                    let label = state.session_label(&current_key);
+                                    state.push_notification(
+                                        &format!("Engine error · {label}"),
+                                        &msg,
+                                        "error",
+                                    );
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        rt.last_error = err;
+                                        rt.turn_started_at = None;
+                                        rt.active_working_id = None;
+                                        rt.permissions.clear();
+                                        rt.turns.failed();
+                                    }
+                                    if is_active {
+                                        notice = Some((msg, true));
+                                        status = Some("Engine error".to_string());
                                     } else {
-                                        vec![format!("Context: {used} tokens")]
-                                    };
-                                    if state.cached_read_tokens > 0 {
-                                        parts.push(format!("{} cached", state.cached_read_tokens));
+                                        state.unread_sessions.insert(current_key.clone());
                                     }
-                                    if state.reasoning_tokens > 0 {
-                                        parts.push(format!("{} reason", state.reasoning_tokens));
-                                    }
-                                    if !state.usage_cost_label.is_empty() {
-                                        parts.push(state.usage_cost_label.clone());
-                                    }
-                                    ui.set_tokens_label(parts.join(" · ").into());
                                 }
-                            }
-                            EngineEvent::Failed(err) => {
-                                state.last_error = err.clone();
-                                notice = Some((turn_failure_notice(&state, &err), true));
-                                state.turn_started_at = None;
-                                state.active_working_id = None;
-                                state.permissions.clear();
-                                state.turns.failed();
-                                status = Some("Engine error".to_string());
-                            }
-                            EngineEvent::Exited => {
-                                state.last_error = "OpenCode engine stopped".into();
-                                notice = Some((
-                                    "OpenCode engine stopped — click Restart Engine or reopen Tervixa Wiggle."
-                                        .to_string(),
-                                    true,
-                                ));
-                                state.turn_started_at = None;
-                                state.active_working_id = None;
-                                state.permissions.clear();
-                                state.turns.failed();
-                                status = Some("Engine stopped".to_string());
+                                EngineEvent::Exited => {
+                                    let label = state.session_label(&current_key);
+                                    state.push_notification(
+                                        &format!("Engine stopped · {label}"),
+                                        "Engine process exited unexpectedly.",
+                                        "error",
+                                    );
+                                    if let Some(rt) = state.runtime_mut(&current_key) {
+                                        rt.engine = None;
+                                        rt.engine_info_label = "Engine stopped".to_string();
+                                        rt.last_error = "Engine stopped".into();
+                                        rt.turn_started_at = None;
+                                        rt.active_working_id = None;
+                                        rt.permissions.clear();
+                                        rt.turns.failed();
+                                    }
+                                    if is_active {
+                                        notice = Some((
+                                            "Engine stopped — click Restart Engine or reopen Tervixa Wiggle."
+                                                .to_string(),
+                                            true,
+                                        ));
+                                        status = Some("Engine stopped".to_string());
+                                    } else {
+                                        state.unread_sessions.insert(current_key.clone());
+                                    }
+                                }
                             }
                         }
                     }
@@ -2652,10 +3922,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         spawn_changes_refresh(state.bg_tx.clone(), state.settings.workspace());
                     }
                     if refresh_todos {
-                        if let Some(sid) = state.active_session_id.as_deref() {
-                            let db_todos = core::usage::read_session_todos(sid);
+                        if let Some(sid) = state.active_session_id().map(|s| s.to_string()) {
+                            let db_todos = core::usage::read_session_todos(&sid);
                             if !db_todos.is_empty() {
-                                state.todos = db_todos;
+                                state.active_rt_mut().todos = db_todos;
                             }
                         }
                     }
@@ -2667,31 +3937,94 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     show_notice(&ui, &text, is_error);
                 }
                 refresh(&ui, &app.borrow());
-            },
-        );
-    }
-    let _keep_timer = engine_timer;
+        })
+    };
 
     // Periodic usage & telemetry meter refresh (reads opencode.db safely RO every 5s)
-    let usage_timer = slint::Timer::default();
-    {
+    let mut tick_usage: Box<dyn FnMut()> = {
         let app = app.clone();
         let weak = ui.as_weak();
-        usage_timer.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_secs(5),
-            move || {
-                let Some(ui) = weak.upgrade() else { return };
-                let sid = app.borrow().active_session_id.clone();
-                sync_usage_telemetry_to_ui(&ui, sid.as_deref());
-            },
-        );
-    }
-    let _keep_usage = usage_timer;
+        Box::new(move || {
+            let Some(ui) = weak.upgrade() else { return };
+            let sid = app.borrow().active_session_id().map(|s| s.to_string());
+            sync_usage_telemetry_to_ui(&ui, sid.as_deref());
+        })
+    };
 
-    platform::chrome::install(ui.as_weak(), frame);
-    ui.run()?;
-    Ok(())
+    let alive = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    {
+        let alive = alive.clone();
+        let proxy = event_loop.create_proxy();
+        std::thread::spawn(move || {
+            let mut ticks: u64 = 0;
+            while alive.load(std::sync::atomic::Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(80));
+                if !alive.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                if proxy.send_event(UserEvent::Tick).is_err() {
+                    break;
+                }
+                ticks = ticks.wrapping_add(1);
+                if ticks.is_multiple_of(62) {
+                    let _ = proxy.send_event(UserEvent::UsageTick);
+                }
+            }
+        });
+    }
+
+    let app_on_close = app.clone();
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = tao::event_loop::ControlFlow::Wait;
+        match event {
+            tao::event::Event::UserEvent(UserEvent::Tick) => {
+                tick_ui();
+            }
+            tao::event::Event::UserEvent(UserEvent::UsageTick) => {
+                tick_usage();
+            }
+            tao::event::Event::UserEvent(UserEvent::Ipc(raw)) => {
+                let _ = ui.dispatch_ipc_json(&raw);
+            }
+            tao::event::Event::UserEvent(UserEvent::BrowserNav(url)) => {
+                if url != "about:blank" {
+                    ui.set_browser_url(url.into());
+                }
+            }
+            tao::event::Event::UserEvent(UserEvent::BrowserOpenUrl(url)) => {
+                let _ = browser_webview.load_url(&url);
+                ui.set_browser_url(url.into());
+            }
+            tao::event::Event::WindowEvent {
+                event: tao::event::WindowEvent::CloseRequested,
+                ..
+            } => {
+                {
+                    let mut state = app_on_close.borrow_mut();
+                    state.save_active_local_blocks();
+                    state.persist_sessions();
+                    state.settings.daily_date = today_date_str();
+                    state.settings.daily_secs = state.daily_active_secs;
+                    state.persist_settings();
+                    state.shutdown_all_engines();
+                }
+                alive.store(false, std::sync::atomic::Ordering::Relaxed);
+                *control_flow = tao::event_loop::ControlFlow::Exit;
+            }
+            tao::event::Event::MainEventsCleared => {
+                if quit_flag.get() {
+                    app_on_close.borrow_mut().shutdown_all_engines();
+                    alive.store(false, std::sync::atomic::Ordering::Relaxed);
+                    *control_flow = tao::event_loop::ControlFlow::Exit;
+                    return;
+                }
+                if let Some(script) = ui.render_script() {
+                    let _ = webview.evaluate_script(&script);
+                }
+            }
+            _ => {}
+        }
+    });
 }
 
 #[cfg(test)]
@@ -2700,10 +4033,15 @@ mod tests_focus;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use slint::Model;
+    use crate::Model;
 
     fn test_app() -> App {
         let (bg_tx, bg_rx) = channel();
+        let initial_key = "test_0".to_string();
+        let mut rt = SessionRuntime::new(initial_key.clone(), PathBuf::new(), false);
+        rt.current_turn_id = 1;
+        let mut runtimes = BTreeMap::new();
+        runtimes.insert(initial_key.clone(), rt);
         App {
             settings: core::settings::Settings::default(),
             store: core::sessions::SessionStore::for_test(
@@ -2711,56 +4049,34 @@ mod tests {
                 Vec::new(),
             ),
             active: 0,
-            active_session_id: None,
-            pending_local_session_id: None,
-            open_tab_ids: Vec::new(),
+            active_key: initial_key.clone(),
+            runtimes,
+            open_tab_ids: vec![initial_key],
             nav_history: Vec::new(),
             nav_cursor: 0,
             collapsed_projects: HashSet::new(),
-            collapsed_turns: HashSet::new(),
             query: String::new(),
             renaming: -1,
-            blocks: Vec::new(),
-            compacted_block_offset: 0,
-            active_working_id: None,
-            current_turn_id: 1,
-            turn_started_at: None,
             work_seq: 0,
-            finished_runs: 0,
-            last_turn_tokens: 0,
-            last_error: String::new(),
-            compacting_turn: false,
-            compacted_since_turn: -1,
-            last_user_prompt: String::new(),
-            session_stopped_banner: false,
             session_paused: false,
             daily_active_secs: 0,
             last_tick_at: Instant::now(),
             last_daily_save_secs: 0,
-            block_feedback: BTreeMap::new(),
-            diff_comments: Vec::new(),
-            expanded_tool_groups: HashSet::new(),
-            engine: None,
-            turns: TurnQueue::default(),
-            permissions: VecDeque::new(),
-            config: SessionConfigState::default(),
-            slash_commands: Vec::new(),
-            attachments: Vec::new(),
             model_query: String::new(),
             free_only: false,
             current_rel_dir: String::new(),
             file_filter: String::new(),
+            changes_filter: String::new(),
             selected_file_path: String::new(),
             selected_file_preview: String::new(),
             changed_files: Vec::new(),
             selected_diff_path: String::new(),
             selected_diff_text: String::new(),
-            terminal_entries: Vec::new(),
             providers: Vec::new(),
             mcp_servers: Vec::new(),
             skills: Vec::new(),
-            todos: Vec::new(),
-            right_tab: 0,
+            right_tab: 6,
+            open_right_tabs: vec![6],
             aux_open: true,
             is_dictating: false,
             branch: String::new(),
@@ -2768,23 +4084,31 @@ mod tests {
             transcript_fingerprint: Cell::new(None),
             bg_tx,
             bg_rx,
-            snapshots: core::snapshots::TurnSnapshotTracker::default(),
             shell_cwd: PathBuf::new(),
             shell_pid: std::sync::Arc::new(std::sync::Mutex::new(None)),
             shell_history: Vec::new(),
             shell_hist_idx: 0,
             prompt_history: Vec::new(),
             prompt_hist_idx: 0,
-            expanded_diff_files: HashSet::new(),
-            usage_cost_label: String::new(),
-            cached_read_tokens: 0,
-            reasoning_tokens: 0,
-            replaying: false,
+            pty_session: None,
+            pty_rx: None,
+            pty_output: String::new(),
+            pty_running: false,
+            stderr_log: VecDeque::new(),
+            notifications: VecDeque::new(),
+            unread_sessions: HashSet::new(),
+            git_worktrees: Vec::new(),
+            is_worktree: false,
+            git_author: String::new(),
+            engine_bin_path: String::new(),
+            repo_instructions_file: "WIGGLE.md".to_string(),
+            repo_instructions_text: String::new(),
+            settings_query: String::new(),
         }
     }
 
     #[test]
-    fn maps_terminal_tool_call_and_output_to_freebuff_command_block() {
+    fn maps_terminal_tool_call_and_output_to_wiggle_command_block() {
         let mut app = test_app();
         apply_stream_update(
             &mut app,
@@ -2799,11 +4123,11 @@ mod tests {
                 child_title: None,
             },
         );
-        assert_eq!(app.blocks.len(), 1);
-        assert_eq!(app.blocks[0].kind, 4);
-        assert_eq!(app.blocks[0].title, "cargo test");
-        assert!(app.blocks[0].running);
-        assert_eq!(app.terminal_entries.len(), 1);
+        assert_eq!(app.active_rt().blocks.len(), 1);
+        assert_eq!(app.active_rt().blocks[0].kind, 4);
+        assert_eq!(app.active_rt().blocks[0].title, "cargo test");
+        assert!(app.active_rt().blocks[0].running);
+        assert_eq!(app.active_rt().terminal_entries.len(), 1);
 
         apply_stream_update(
             &mut app,
@@ -2820,10 +4144,10 @@ mod tests {
                 child_title: None,
             },
         );
-        assert!(!app.blocks[0].running);
-        assert_eq!(app.blocks[0].subtitle, "done");
-        assert_eq!(app.blocks[0].body, "test result: ok");
-        assert_eq!(app.terminal_entries[0].output, "test result: ok");
+        assert!(!app.active_rt().blocks[0].running);
+        assert_eq!(app.active_rt().blocks[0].subtitle, "done");
+        assert_eq!(app.active_rt().blocks[0].body, "test result: ok");
+        assert_eq!(app.active_rt().terminal_entries[0].output, "test result: ok");
     }
 
     #[test]
@@ -2838,8 +4162,8 @@ mod tests {
     #[test]
     fn early_compaction_triggers_at_80_percent_and_routes_output() {
         let mut app = test_app();
-        app.last_turn_tokens = 102_400; // 80% of 128k default window
-        app.current_turn_id = 2;
+        app.active_rt_mut().last_turn_tokens = 102_400; // 80% of 128k default window
+        app.active_rt_mut().current_turn_id = 2;
         push_block(
             &mut app,
             TranscriptBlock {
@@ -2847,6 +4171,7 @@ mod tests {
                 kind: 3,
                 title: String::new(),
                 subtitle: String::new(),
+                file_path: String::new(),
                 body: "Answer".into(),
                 expanded: true,
                 running: false,
@@ -2862,7 +4187,7 @@ mod tests {
         assert!(should_auto_compact(&app));
 
         // While compacting_turn is active, assistant summary text routes cleanly into the compact block
-        app.compacting_turn = true;
+        app.active_rt_mut().compacting_turn = true;
         push_block(
             &mut app,
             TranscriptBlock {
@@ -2870,6 +4195,7 @@ mod tests {
                 kind: 6,
                 title: "Compacting context".into(),
                 subtitle: "compact".into(),
+                file_path: String::new(),
                 body: String::new(),
                 expanded: false,
                 running: true,
@@ -2880,17 +4206,20 @@ mod tests {
             },
         );
         apply_stream_update(&mut app, StreamUpdate::AgentMessageChunk("Key summary".into()));
-        assert_eq!(app.blocks.last().unwrap().id, "cmp_1");
-        assert_eq!(app.blocks.last().unwrap().body, "Key summary");
+        assert_eq!(app.active_rt().blocks.last().unwrap().id, "cmp_1");
+        assert_eq!(app.active_rt().blocks.last().unwrap().body, "Key summary");
         assert!(!should_auto_compact(&app));
 
         // After compaction finishes and advances compacted_block_offset + current_turn_id,
         // old blocks must NOT inflate context_usage_stats or re-trigger compaction on the next turn.
-        app.compacting_turn = false;
-        app.compacted_since_turn = 3;
-        app.compacted_block_offset = app.blocks.len();
-        app.last_turn_tokens = 2_000;
-        app.current_turn_id = 4;
+        {
+            let rt = app.active_rt_mut();
+            rt.compacting_turn = false;
+            rt.compacted_since_turn = 3;
+            rt.compacted_block_offset = rt.blocks.len();
+            rt.last_turn_tokens = 2_000;
+            rt.current_turn_id = 4;
+        }
         push_block(
             &mut app,
             TranscriptBlock {
@@ -2898,6 +4227,7 @@ mod tests {
                 kind: 3,
                 title: String::new(),
                 subtitle: String::new(),
+                file_path: String::new(),
                 body: "x".repeat(480_000),
                 expanded: true,
                 running: false,
@@ -2908,8 +4238,7 @@ mod tests {
             },
         );
         // Push small post-compaction reply: only post-compaction slice is counted!
-        let _old_len = app.blocks.len();
-        app.compacted_block_offset = app.blocks.len();
+        app.active_rt_mut().compacted_block_offset = app.active_rt().blocks.len();
         push_block(
             &mut app,
             TranscriptBlock {
@@ -2917,6 +4246,7 @@ mod tests {
                 kind: 3,
                 title: String::new(),
                 subtitle: String::new(),
+                file_path: String::new(),
                 body: "Short answer after compact.".into(),
                 expanded: true,
                 running: false,
@@ -2944,58 +4274,65 @@ mod tests {
     #[test]
     fn groups_consecutive_finished_tool_blocks() {
         let mut app = test_app();
-        app.blocks.push(TranscriptBlock {
-            id: "c1".into(),
-            kind: 4,
-            title: "git status".into(),
-            subtitle: "done".into(),
-            body: "clean".into(),
-            expanded: false,
-            running: false,
-            failed: false,
-            diff_added: 0,
-            diff_removed: 0,
-            turn_id: 1,
-        });
-        app.blocks.push(TranscriptBlock {
-            id: "c2".into(),
-            kind: 4,
-            title: "cargo test".into(),
-            subtitle: "done".into(),
-            body: "20 passed".into(),
-            expanded: false,
-            running: false,
-            failed: false,
-            diff_added: 0,
-            diff_removed: 0,
-            turn_id: 1,
-        });
-        app.blocks.push(TranscriptBlock {
-            id: "r1".into(),
-            kind: 6,
-            title: "Read".into(),
-            subtitle: "src/main.rs".into(),
-            body: String::new(),
-            expanded: false,
-            running: false,
-            failed: false,
-            diff_added: 0,
-            diff_removed: 0,
-            turn_id: 1,
-        });
-        app.blocks.push(TranscriptBlock {
-            id: "r2".into(),
-            kind: 6,
-            title: "Search".into(),
-            subtitle: "build_transcript_items".into(),
-            body: String::new(),
-            expanded: false,
-            running: false,
-            failed: false,
-            diff_added: 0,
-            diff_removed: 0,
-            turn_id: 1,
-        });
+        {
+            let rt = app.active_rt_mut();
+            rt.blocks.push(TranscriptBlock {
+                id: "c1".into(),
+                kind: 4,
+                title: "git status".into(),
+                subtitle: "done".into(),
+                file_path: String::new(),
+                body: "clean".into(),
+                expanded: false,
+                running: false,
+                failed: false,
+                diff_added: 0,
+                diff_removed: 0,
+                turn_id: 1,
+            });
+            rt.blocks.push(TranscriptBlock {
+                id: "c2".into(),
+                kind: 4,
+                title: "cargo test".into(),
+                subtitle: "done".into(),
+                file_path: String::new(),
+                body: "20 passed".into(),
+                expanded: false,
+                running: false,
+                failed: false,
+                diff_added: 0,
+                diff_removed: 0,
+                turn_id: 1,
+            });
+            rt.blocks.push(TranscriptBlock {
+                id: "r1".into(),
+                kind: 6,
+                title: "Read".into(),
+                subtitle: "src/main.rs".into(),
+                file_path: String::new(),
+                body: String::new(),
+                expanded: false,
+                running: false,
+                failed: false,
+                diff_added: 0,
+                diff_removed: 0,
+                turn_id: 1,
+            });
+            rt.blocks.push(TranscriptBlock {
+                id: "r2".into(),
+                kind: 6,
+                title: "Search".into(),
+                subtitle: "build_transcript_items".into(),
+                file_path: String::new(),
+                body: String::new(),
+                expanded: false,
+                running: false,
+                failed: false,
+                diff_added: 0,
+                diff_removed: 0,
+                turn_id: 1,
+            });
+        }
         let items = build_transcript_items(&app);
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].id.as_str(), "grp_4_c1");
@@ -3004,7 +4341,7 @@ mod tests {
         assert_eq!(items[1].id.as_str(), "grp_6_r1");
         assert_eq!(items[1].title.as_str(), "Explored 2 items");
 
-        app.expanded_tool_groups.insert("grp_4_c1".into());
+        app.active_rt_mut().expanded_tool_groups.insert("grp_4_c1".into());
         let expanded_items = build_transcript_items(&app);
         assert!(expanded_items[0].expanded);
     }
@@ -3018,11 +4355,12 @@ mod tests {
         assert!(prompt.starts_with("Inline diff review comments:\n- main.rs:12 | +foo(): Use bar() instead\n\nFix this"));
 
         let mut app = test_app();
-        app.blocks.push(TranscriptBlock {
+        app.active_rt_mut().blocks.push(TranscriptBlock {
             id: "m_tbl".into(),
             kind: 3,
             title: String::new(),
             subtitle: String::new(),
+            file_path: String::new(),
             body: "| Col A | Col B |\n| --- | --- |\n| 1 | 2 |".into(),
             expanded: true,
             running: false,
@@ -3034,5 +4372,103 @@ mod tests {
         let items = build_transcript_items(&app);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].table_rows.row_count(), 2);
+    }
+
+    #[test]
+    fn supports_twelve_parallel_sessions_across_projects_and_migrates_keys_safely() {
+        let mut app = test_app();
+        app.store.sessions.clear();
+        app.runtimes.clear();
+        app.open_tab_ids.clear();
+
+        let mut seq = 0u64;
+        for i in 0..12 {
+            let proj = format!("C:\\proj\\app_{i}");
+            let idx = app.store.create_in_workspace_protected(&proj, &app.protected_session_ids());
+            let sid = app.store.sessions[idx].id.clone();
+            let mut rt = SessionRuntime::new(sid.clone(), PathBuf::from(&proj), false);
+            rt.turns.active = true;
+            rt.turn_started_at = Some(Instant::now());
+            rt.config.current_model = if i % 2 == 0 {
+                "opencode/beam-free".to_string()
+            } else {
+                "opencode/gpt-5-nano".to_string()
+            };
+            apply_stream_update_rt(
+                &mut rt,
+                &mut seq,
+                StreamUpdate::AgentMessageChunk(format!("Parallel chunk from project {i}")),
+            );
+            app.runtimes.insert(sid.clone(), rt);
+            app.ensure_tab_open(&sid);
+        }
+
+        // All 12 tabs stay open and active simultaneously (exceeding the old 8-tab cap)
+        assert_eq!(app.open_tab_ids.len(), 12);
+        app.active = 11;
+        app.active_key = app.store.sessions[11].id.clone();
+
+        // Sidebar and tab rows report `running == true` for all 12 chats even when unfocused
+        let tabs = app.tab_rows();
+        assert_eq!(tabs.len(), 12);
+        assert!(tabs.iter().all(|t| t.running));
+        assert_eq!(tabs.iter().filter(|t| t.active).count(), 1);
+
+        let rows = app.rows();
+        assert_eq!(rows.len(), 12);
+        assert!(rows.iter().all(|r| r.running));
+
+        // Background stream updates route strictly into the owning session's runtime
+        let bg_id = app.store.sessions[2].id.clone();
+        apply_stream_update_rt(
+            app.runtime_mut(&bg_id).expect("bg runtime"),
+            &mut seq,
+            StreamUpdate::AgentMessageChunk(" · still streaming".into()),
+        );
+        assert_eq!(
+            app.runtime(&bg_id).unwrap().blocks[0].body,
+            "Parallel chunk from project 2 · still streaming"
+        );
+        assert_eq!(
+            app.active_rt().blocks[0].body,
+            "Parallel chunk from project 11"
+        );
+
+        // Atomic migration upgrades a local background key to its remote `ses_...` ID
+        // while keeping its live transcript, model, project cwd, and active foreground focus intact
+        app.migrate_session_key(&bg_id, "ses_remote_2", "C:\\proj\\app_2");
+        assert!(app.runtime("ses_remote_2").is_some());
+        assert!(app.runtime(&bg_id).is_none());
+        assert!(app.open_tab_ids.iter().any(|id| id == "ses_remote_2"));
+        assert!(!app.open_tab_ids.iter().any(|id| id == &bg_id));
+        assert_eq!(app.active, 11);
+        assert_eq!(app.active_key, app.store.sessions[11].id);
+        assert!(app.is_session_running("ses_remote_2"));
+
+        // Eviction in `ensure_tab_open` never drops running tabs even beyond 24 tabs
+        for i in 12..26 {
+            let sid = format!("idle_{i}");
+            app.open_tab_ids.push(sid.clone());
+        }
+        app.ensure_tab_open("ses_extra");
+        assert!(app.open_tab_ids.iter().any(|id| id == "ses_remote_2"));
+    }
+
+    #[test]
+    fn hides_internal_engine_brand_from_ui_strings_and_models() {
+        assert_eq!(short_model_display("opencode/beam-free"), "beam-free");
+        assert_eq!(short_model_display("opencode"), "Built-in");
+        assert_eq!(
+            short_model_display("OpenCode Beam Free"),
+            "Wiggle Engine Beam Free"
+        );
+        assert_eq!(
+            scrub_engine_brand_for_ui("OpenCode ACP error from OPENCODE worker"),
+            "Wiggle Engine ACP error from Wiggle Engine worker"
+        );
+        assert_eq!(
+            scrub_engine_brand_for_ui("✓ clean UTF-8 · opencode check"),
+            "✓ clean UTF-8 · Wiggle Engine check"
+        );
     }
 }

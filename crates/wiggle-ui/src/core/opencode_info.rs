@@ -71,7 +71,11 @@ pub fn list_providers(engine_bin: &Path) -> Vec<ProviderInfo> {
         if cols.is_empty() {
             continue;
         }
-        let name = cols[0].to_string();
+        let name = if cols[0].eq_ignore_ascii_case("opencode") {
+            "Built-in".to_string()
+        } else {
+            cols[0].to_string()
+        };
         let account = cols.get(1).copied().unwrap_or("default").to_string();
         let status = cols.last().copied().unwrap_or("stored").to_string();
         let stored = status.eq_ignore_ascii_case("stored") || status.eq_ignore_ascii_case("environment");
@@ -247,7 +251,7 @@ pub fn list_mcp_servers(engine_bin: &Path) -> Vec<McpServerInfo> {
             result.push(McpServerInfo {
                 name,
                 transport: "mcp".into(),
-                target: "opencode mcp".into(),
+                target: "Built-in MCP".into(),
                 status,
                 enabled: true,
             });
@@ -294,6 +298,32 @@ fn split_cmd_tokens(input: &str) -> Vec<String> {
     out
 }
 
+fn apply_mcp_servers_edit<F>(root: &mut serde_json::Value, f: F) -> Result<(), String>
+where
+    F: FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), String>,
+{
+    let mcp_obj = root
+        .as_object_mut()
+        .ok_or("Invalid engine config JSON")?
+        .entry("mcp")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .ok_or("Invalid mcp section")?;
+    let has_direct_servers = mcp_obj
+        .values()
+        .any(|v| v.is_object() && (v.get("command").is_some() || v.get("url").is_some()));
+    if mcp_obj.contains_key("servers") || !has_direct_servers {
+        let servers = mcp_obj
+            .entry("servers")
+            .or_insert_with(|| serde_json::json!({}))
+            .as_object_mut()
+            .ok_or("Invalid mcp.servers section")?;
+        f(servers)
+    } else {
+        f(mcp_obj)
+    }
+}
+
 fn edit_mcp_servers_json<F>(f: F) -> Result<(), String>
 where
     F: FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> Result<(), String>,
@@ -307,21 +337,22 @@ where
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .unwrap_or_else(|| serde_json::json!({}));
 
-    let mcp_obj = root
-        .as_object_mut()
-        .ok_or("Invalid OpenCode config JSON")?
-        .entry("mcp")
-        .or_insert_with(|| serde_json::json!({}))
-        .as_object_mut()
-        .ok_or("Invalid mcp section")?;
-    let servers = mcp_obj
-        .entry("servers")
-        .or_insert_with(|| serde_json::json!({}))
-        .as_object_mut()
-        .ok_or("Invalid mcp.servers section")?;
-    f(servers)?;
+    apply_mcp_servers_edit(&mut root, f)?;
     let body = serde_json::to_vec_pretty(&root).map_err(|e| e.to_string())?;
     std::fs::write(&path, body).map_err(|e| e.to_string())
+}
+
+/// Resolve OpenCode engine binary path and reported CLI version string cleanly.
+pub fn opencode_diagnostic_summary(engine_bin: &Path) -> (String, String) {
+    let path_str = engine_bin.display().to_string();
+    let ver = hidden_cmd(engine_bin)
+        .arg("--version")
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unavailable".to_string());
+    (path_str, ver)
 }
 
 pub fn add_mcp_server_entry(name: &str, transport: &str, target: &str) -> Result<String, String> {
@@ -358,7 +389,7 @@ pub fn toggle_mcp_server(name: &str, enabled: bool) -> Result<String, String> {
     let clean = name.trim();
     edit_mcp_servers_json(|servers| {
         let Some(entry) = servers.get_mut(clean).and_then(|v| v.as_object_mut()) else {
-            return Err(format!("MCP server {clean} not found in opencode.json"));
+            return Err(format!("MCP server {clean} not found in config"));
         };
         entry.insert("enabled".into(), serde_json::Value::Bool(enabled));
         Ok(())
@@ -373,11 +404,78 @@ pub fn remove_mcp_server(name: &str) -> Result<String, String> {
     let clean = name.trim();
     edit_mcp_servers_json(|servers| {
         if servers.remove(clean).is_none() {
-            return Err(format!("MCP server {clean} not found in opencode.json"));
+            return Err(format!("MCP server {clean} not found in config"));
         }
         Ok(())
     })?;
     Ok(format!("Removed MCP server {clean}"))
+}
+
+pub fn npx_available() -> bool {
+    #[cfg(windows)]
+    {
+        if std::path::Path::new(r"C:\Program Files\nodejs\npx.cmd").exists() {
+            return true;
+        }
+        hidden_cmd(Path::new("where.exe"))
+            .arg("npx.cmd")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        hidden_cmd(Path::new("which"))
+            .arg("npx")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+}
+
+pub fn configure_ai_browser_mcp(kind: &str) -> Result<String, String> {
+    let npx_bin = if cfg!(windows) { "npx.cmd" } else { "npx" };
+    let (name, pkg) = match kind.trim().to_ascii_lowercase().as_str() {
+        "chrome-devtools" | "devtools" => ("chrome-devtools", "chrome-devtools-mcp@latest"),
+        _ => ("ai-browser", "@playwright/mcp@latest"),
+    };
+    let spec = serde_json::json!({
+        "type": "local",
+        "command": [npx_bin, "-y", pkg],
+        "enabled": true
+    });
+    edit_mcp_servers_json(|servers| {
+        servers.insert(name.to_string(), spec);
+        Ok(())
+    })?;
+    Ok(format!("Configured {name} ({pkg})"))
+}
+
+pub fn ensure_default_ai_browser_mcp() {
+    if !npx_available() {
+        return;
+    }
+    let path = match opencode_config_path() {
+        Some(p) => p,
+        None => home_dir().join(".config").join("opencode").join("opencode.json"),
+    };
+    let existing = std::fs::read_to_string(&path)
+        .ok()
+        .map(|s| strip_jsonc_comments(&s))
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok());
+    let has_browser_mcp = existing
+        .as_ref()
+        .and_then(|v| v.get("mcp").or_else(|| v.get("mcpServers")))
+        .and_then(|v| v.as_object())
+        .map(|obj| {
+            obj.contains_key("ai-browser")
+                || obj.contains_key("playwright")
+                || obj.contains_key("chrome-devtools")
+        })
+        .unwrap_or(false);
+    if !has_browser_mcp {
+        let _ = configure_ai_browser_mcp("playwright");
+    }
 }
 
 fn parse_skill_md(path: &Path, scope: &str) -> Option<SkillInfo> {
@@ -674,5 +772,31 @@ mod tests {
             split_cmd_tokens("npx -y \"@modelcontextprotocol/server-fs\" C:\\ws"),
             vec!["npx", "-y", "@modelcontextprotocol/server-fs", "C:\\ws"]
         );
+    }
+
+    #[test]
+    fn mcp_toggle_and_remove_work_on_nested_and_direct_layouts() {
+        let mut nested = serde_json::json!({
+            "mcp": { "servers": { "fs": { "type": "local", "command": ["npx"], "enabled": true } } }
+        });
+        apply_mcp_servers_edit(&mut nested, |servers| {
+            servers["fs"].as_object_mut().unwrap().insert("enabled".into(), serde_json::json!(false));
+            Ok(())
+        }).unwrap();
+        assert_eq!(nested["mcp"]["servers"]["fs"]["enabled"], false);
+        apply_mcp_servers_edit(&mut nested, |servers| {
+            servers.remove("fs");
+            Ok(())
+        }).unwrap();
+        assert!(nested["mcp"]["servers"]["fs"].is_null());
+
+        let mut direct = serde_json::json!({
+            "mcp": { "github": { "type": "remote", "url": "https://example.com/mcp", "enabled": true } }
+        });
+        apply_mcp_servers_edit(&mut direct, |servers| {
+            servers["github"].as_object_mut().unwrap().insert("enabled".into(), serde_json::json!(false));
+            Ok(())
+        }).unwrap();
+        assert_eq!(direct["mcp"]["github"]["enabled"], false);
     }
 }

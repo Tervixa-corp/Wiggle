@@ -1,6 +1,4 @@
-//! Re-export Theme from the generated Slint UI module.
+//! Re-export core palette helpers cleanly.
 
-slint::include_modules!();
-
-pub use theme::Theme;
-pub use theme::SessionItem;
+#[allow(unused_imports)]
+pub use crate::core::palette::*;

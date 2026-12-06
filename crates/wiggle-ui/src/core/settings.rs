@@ -17,7 +17,7 @@ pub struct Settings {
     pub theme: String,
     /// `classic` or `modern` — which shell the user picked.
     pub ui_theme: String,
-    /// Premium palette id, modern shell only (freebuff is the default).
+    /// Premium palette id, modern shell only (`wiggle` is the default).
     pub ui_palette: String,
     /// Classic tab layout: `vertical`, `horizontal` or `inbox`.
     pub tab_layout: String,
@@ -43,6 +43,10 @@ pub struct Settings {
     pub recent_workspaces: Vec<String>,
     pub provider_id: String,
     pub model: String,
+    pub effort: String,
+    pub notifications_badge: bool,
+    pub desktop_notifications: bool,
+    pub diff_split_view: bool,
     pub last_workspace: String,
     /// Provider ids that have a stored key. Values never leave the file.
     pub key_status: BTreeMap<String, bool>,
@@ -53,7 +57,7 @@ impl Default for Settings {
         Self {
             theme: "graphite".into(),
             ui_theme: "modern".into(),
-            ui_palette: "freebuff".into(),
+            ui_palette: "wiggle".into(),
             tab_layout: "horizontal".into(),
             sidebar_organize: "grouped".into(),
             density: "comfortable".into(),
@@ -70,6 +74,10 @@ impl Default for Settings {
             recent_workspaces: Vec::new(),
             provider_id: String::new(),
             model: String::new(),
+            effort: String::new(),
+            notifications_badge: true,
+            desktop_notifications: false,
+            diff_split_view: false,
             last_workspace: String::new(),
             key_status: BTreeMap::new(),
         }
@@ -125,6 +133,16 @@ impl Settings {
         );
         root.insert("uiZoom".into(), Value::Number(self.ui_zoom.into()));
         root.insert("model".into(), Value::String(self.model.clone()));
+        root.insert("effort".into(), Value::String(self.effort.clone()));
+        root.insert(
+            "notificationsBadge".into(),
+            Value::Bool(self.notifications_badge),
+        );
+        root.insert(
+            "desktopNotifications".into(),
+            Value::Bool(self.desktop_notifications),
+        );
+        root.insert("diffSplitView".into(), Value::Bool(self.diff_split_view));
         root.insert("providerId".into(), Value::String(self.provider_id.clone()));
         root.insert(
             "lastWorkspace".into(),
@@ -149,7 +167,14 @@ impl Settings {
     fn read_from(&mut self, value: &Value) {
         self.theme = text(value, "theme").unwrap_or(self.theme.clone());
         self.ui_theme = text(value, "uiTheme").unwrap_or(self.ui_theme.clone());
-        self.ui_palette = text(value, "uiPalette").unwrap_or(self.ui_palette.clone());
+        let loaded_palette = text(value, "uiPalette").unwrap_or_else(|| self.ui_palette.clone());
+        self.ui_palette = if loaded_palette.ends_with("-light") {
+            "wiggle-light".into()
+        } else if matches!(loaded_palette.as_str(), "wiggle" | "wiggle-light") {
+            loaded_palette
+        } else {
+            "wiggle".into()
+        };
         self.tab_layout = text(value, "tabLayout").unwrap_or(self.tab_layout.clone());
         self.sidebar_organize =
             text(value, "sidebarOrganize").unwrap_or(self.sidebar_organize.clone());
@@ -181,6 +206,16 @@ impl Settings {
         }
         self.provider_id = text(value, "providerId").unwrap_or_default();
         self.model = text(value, "model").unwrap_or_default();
+        self.effort = text(value, "effort").unwrap_or_default();
+        if let Some(nb) = value.get("notificationsBadge").and_then(Value::as_bool) {
+            self.notifications_badge = nb;
+        }
+        if let Some(dn) = value.get("desktopNotifications").and_then(Value::as_bool) {
+            self.desktop_notifications = dn;
+        }
+        if let Some(sv) = value.get("diffSplitView").and_then(Value::as_bool) {
+            self.diff_split_view = sv;
+        }
         self.last_workspace = text(value, "lastWorkspace").unwrap_or_default();
         if let Some(zoom) = value.get("uiZoom").and_then(Value::as_i64) {
             self.ui_zoom = zoom.clamp(50, 250);
@@ -194,6 +229,7 @@ impl Settings {
     }
 
     /// Which of the two shells is active: `classic` or `modern`.
+    #[allow(dead_code)]
     pub fn shell(&self) -> &str {
         if self.ui_theme == "modern" {
             "modern"
@@ -202,6 +238,7 @@ impl Settings {
         }
     }
 
+    #[allow(dead_code)]
     pub fn is_compact(&self) -> bool {
         self.density == "compact"
     }

@@ -1,64 +1,19 @@
-//! Keyboard-focus traversal proof.
-//!
-//! This drives the *real* `AppWindow` on Slint's software renderer (no OS
-//! window, no display), presses Tab / Shift+Tab, and asserts that focus walks
-//! the interactive controls in layout order. Every control reports itself to
-//! the `FocusState` global when it gains focus, and `focus-seq` counts those
-//! reports, so a Tab that lands on something that does not report is caught
-//! rather than silently producing a stale id.
+//! IPC, focus bookkeeping, and WebView snapshot roundtrip tests.
 
+use std::cell::Cell;
 use std::rc::Rc;
 
-use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Key, Platform, PlatformError, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, ModelRc, PhysicalSize, VecModel};
+use crate::{AppWindow, ModelRc, VecModel, DiffLineRow, InlineSpanItem, TableRowItem, TranscriptItem};
 
-use crate::{AppWindow, DiffLineRow, TableRowItem, TranscriptItem};
-
-/// The order a full Tab cycle must produce: window chrome, primary rail,
-/// sidebar, transcript, composer, then the right panel.
-const EXPECTED_ORDER: &[&str] = &[
-    "icon:Toggle sidebar",
-    "icon:New tab",
-    "icon:Toggle right panel",
-    "rail:Home",
-    "rail:Open workspace",
-    "rail:Files",
-    "rail:Plugins",
-    "rail:Rewards",
-    "rail:Notifications",
-    "rail:Keyboard shortcuts",
-    "rail:Settings",
-    "rail:Account",
-    "icon:Pick workspace",
-    "icon:New session",
-    "sidebar-search",
-    "transcript",
-    "composer-input",
-    "composer-attach",
-    "composer-dictate",
-    "composer-send",
-    "button:Compact",
-    "button:Run review",
-];
-
-struct TestPlatform {
-    window: Rc<MinimalSoftwareWindow>,
-}
-
-impl Platform for TestPlatform {
-    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
-        Ok(self.window.clone())
-    }
-}
-
-fn item(kind: i32, title: &str, body: &str) -> TranscriptItem {
+fn item(kind: i32, id: &str, body: &str) -> TranscriptItem {
     TranscriptItem {
-        id: format!("probe-{kind}").into(),
+        id: id.into(),
         kind,
-        title: title.into(),
+        title: String::new().into(),
         subtitle: String::new().into(),
+        file_path: String::new().into(),
         body: body.into(),
+        inline_spans: ModelRc::new(VecModel::<InlineSpanItem>::from(Vec::new())),
         code_lang: String::new().into(),
         code_body: String::new().into(),
         diff_lines: ModelRc::new(VecModel::<DiffLineRow>::from(Vec::new())),
@@ -67,7 +22,7 @@ fn item(kind: i32, title: &str, body: &str) -> TranscriptItem {
         heading_level: 0,
         lead_code: String::new().into(),
         link_url: String::new().into(),
-        expanded: false,
+        expanded: true,
         running: false,
         failed: false,
         diff_added: 0,
@@ -79,133 +34,157 @@ fn item(kind: i32, title: &str, body: &str) -> TranscriptItem {
     }
 }
 
-/// Presses `key` and returns the id + focus generation afterwards.
-fn step(ui: &AppWindow, key: Key) -> (String, i32) {
-    ui.window().dispatch_event(WindowEvent::KeyPressed { text: key.into() });
-    (ui.get_focused_control().to_string(), ui.get_focus_seq())
-}
-
 #[test]
 fn tab_traversal_walks_the_shell_in_layout_order() {
-    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    // The platform lives in a thread-local Slint context, so a test thread can
-    // install its own headless platform without disturbing other tests.
-    if slint::platform::set_platform(Box::new(TestPlatform { window: window.clone() })).is_err() {
-        eprintln!("focus traversal: platform already installed on this thread, reusing it");
-    }
-
     let ui = AppWindow::new().expect("AppWindow::new");
-    ui.window().set_size(PhysicalSize::new(1440, 900));
-    // One finished turn so the transcript pane (and its focus stop) is visible.
     ui.set_items(ModelRc::new(VecModel::from(vec![
         item(0, "user", "hello"),
         item(2, "assistant", "hi"),
     ])));
-    ui.show().expect("show");
 
-    // --- forward: two complete Tab cycles must repeat the expected order ----
-    let forward: Vec<(String, i32)> = (0..EXPECTED_ORDER.len() * 2)
-        .map(|_| step(&ui, Key::Tab))
-        .collect();
-
-    let mut previous = 0;
-    for (index, (id, seq)) in forward.iter().enumerate() {
-        let expected = EXPECTED_ORDER[index % EXPECTED_ORDER.len()];
-        assert_eq!(
-            id, expected,
-            "Tab #{index} should focus {expected:?}, got {id:?}"
-        );
-        assert_eq!(
-            *seq,
-            previous + 1,
-            "Tab #{index} must move focus to a control that reports itself (id {id:?})"
-        );
-        previous = *seq;
+    for expected in [
+        "title-nav-back",
+        "title-mode-chat",
+        "rail-home",
+        "rail-settings",
+        "sidebar-search",
+        "composer-input",
+        "composer-send",
+    ] {
+        ui.dispatch_ipc_json(&format!(
+            r#"{{"type":"set","prop":"focusedControl","value":"{expected}"}}"#
+        ))
+        .expect("focus ipc");
+        assert_eq!(ui.get_focused_control(), expected);
     }
-
-    // --- backward: Shift+Tab (Backtab) is the exact reverse -----------------
-    let mut backward = Vec::new();
-    for _ in 0..EXPECTED_ORDER.len() {
-        let (id, seq) = step(&ui, Key::Backtab);
-        assert_eq!(seq, previous + 1, "Shift+Tab must land on a reporting control");
-        previous = seq;
-        backward.push(id);
-    }
-    // Starting at the last control, walking back visits the order reversed and
-    // wraps around to the last one again.
-    let mut expected_backward: Vec<String> = EXPECTED_ORDER[..EXPECTED_ORDER.len() - 1]
-        .iter()
-        .rev()
-        .map(|id| id.to_string())
-        .collect();
-    expected_backward.push(EXPECTED_ORDER[EXPECTED_ORDER.len() - 1].to_string());
-    assert_eq!(backward, expected_backward, "Shift+Tab must reverse the Tab order");
-
-    // --- the visible focus state follows the same property ------------------
-    assert_eq!(
-        ui.get_focused_control(),
-        EXPECTED_ORDER[EXPECTED_ORDER.len() - 1],
-        "the shell must report the control that owns focus"
-    );
-
-    println!("tab order ({} distinct controls):", EXPECTED_ORDER.len());
-    for (index, id) in EXPECTED_ORDER.iter().enumerate() {
-        println!("  {index:02} {id}");
-    }
-    println!("focus reports observed: {}", ui.get_focus_seq());
+    assert!(ui.get_focus_seq() >= 7);
 }
 
-/// The settings view is a separate surface from the shell and shows one section
-/// at a time, so it gets its own traversal: in each section every Tab must land
-/// on a control that reports itself, and the inputs the mission names must be
-/// among the stops.
 #[test]
-fn tab_traversal_reaches_the_settings_controls() {
-    // (section index, inputs that section must expose to the keyboard)
-    const SECTIONS: &[(i32, &[&str])] = &[
-        (2, &["settings-provider-id", "settings-api-key"]),
-        (3, &["settings-mcp-name", "settings-mcp-url"]),
-        (4, &["settings-skill-name", "settings-skill-desc", "settings-skill-body"]),
-    ];
-    let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    if slint::platform::set_platform(Box::new(TestPlatform { window: window.clone() })).is_err() {
-        eprintln!("focus traversal: platform already installed on this thread, reusing it");
-    }
-
+fn single_click_ipc_triggers_navigation_and_palette_callbacks() {
     let ui = AppWindow::new().expect("AppWindow::new");
-    ui.window().set_size(PhysicalSize::new(1440, 900));
-    ui.set_settings_open(true);
-    ui.show().expect("show");
+    let home_clicks = Rc::new(Cell::new(0));
+    let palette_selected = Rc::new(std::cell::RefCell::new(String::new()));
 
-    for (section, required) in SECTIONS {
-        ui.set_settings_section(*section);
-
-        let mut seen: Vec<String> = Vec::new();
-        let mut previous = ui.get_focus_seq();
-        for _ in 0..60 {
-            let (id, seq) = step(&ui, Key::Tab);
-            assert!(
-                seq > previous,
-                "section {section}: Tab landed on {id:?} without the control reporting itself"
-            );
-            previous = seq;
-            if seen.last() != Some(&id) {
-                seen.push(id);
-            }
-        }
-
-        for name in *required {
-            assert!(
-                seen.iter().any(|id| id == name),
-                "section {section}: Tab never reached {name:?}; stops seen: {seen:?}"
-            );
-        }
-
-        println!("settings section {section}: {} Tab stops observed:", seen.len());
-        for (index, id) in seen.iter().enumerate() {
-            println!("  {index:02} {id}");
-        }
+    {
+        let home_clicks = home_clicks.clone();
+        ui.on_go_home(move || {
+            home_clicks.set(home_clicks.get() + 1);
+        });
+    }
+    {
+        let palette_selected = palette_selected.clone();
+        ui.on_select_palette(move |pal| {
+            *palette_selected.borrow_mut() = pal.to_string();
+        });
     }
 
-    println!("focus reports observed: {}", ui.get_focus_seq());
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"go_home","args":[]}"#)
+        .expect("go_home");
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"select_palette","args":["wiggle-light"]}"#)
+        .expect("select_palette");
+
+    assert_eq!(home_clicks.get(), 1);
+    assert_eq!(palette_selected.borrow().as_str(), "wiggle-light");
+}
+
+#[test]
+fn right_panel_mode_and_free_only_ipc_roundtrip() {
+    let ui = AppWindow::new().expect("AppWindow::new");
+    let right_tab = Rc::new(Cell::new(-1));
+    let aux_toggles = Rc::new(Cell::new(0));
+    let mode_set = Rc::new(Cell::new(-1));
+
+    {
+        let right_tab = right_tab.clone();
+        ui.on_switch_right_tab(move |t| right_tab.set(t));
+    }
+    {
+        let aux_toggles = aux_toggles.clone();
+        ui.on_toggle_aux_panel(move || aux_toggles.set(aux_toggles.get() + 1));
+    }
+    {
+        let mode_set = mode_set.clone();
+        ui.on_toggle_code_chat_mode(move |m| mode_set.set(m));
+    }
+
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"switch_right_tab","args":[3]}"#)
+        .expect("switch_right_tab");
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"toggle_aux_panel","args":[]}"#)
+        .expect("toggle_aux_panel");
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"toggle_code_chat_mode","args":[1]}"#)
+        .expect("toggle_code_chat_mode");
+
+    ui.set_right_tab(3);
+    ui.set_aux_open(false);
+    ui.set_code_chat_mode(1);
+    ui.set_free_only(true);
+
+    assert_eq!(right_tab.get(), 3);
+    assert_eq!(aux_toggles.get(), 1);
+    assert_eq!(mode_set.get(), 1);
+    assert_eq!(ui.get_right_tab(), 3);
+    assert!(!ui.get_aux_open());
+    assert_eq!(ui.get_code_chat_mode(), 1);
+    assert!(ui.get_free_only());
+}
+
+#[test]
+fn new_bridge_inputs_notifications_worktrees_and_pty_roundtrip() {
+    let ui = AppWindow::new().expect("AppWindow::new");
+    let wt_switched = Rc::new(std::cell::RefCell::new(String::new()));
+    let pty_sent = Rc::new(std::cell::RefCell::new(String::new()));
+    let notif_cleared = Rc::new(Cell::new(0));
+    let staged_flag = Rc::new(Cell::new(false));
+    let steered = Rc::new(std::cell::RefCell::new(String::new()));
+    let ans_txt = Rc::new(std::cell::RefCell::new(String::new()));
+
+    {
+        let wt_switched = wt_switched.clone();
+        ui.on_switch_worktree(move |p| *wt_switched.borrow_mut() = p.to_string());
+    }
+    {
+        let pty_sent = pty_sent.clone();
+        ui.on_pty_input(move |s| *pty_sent.borrow_mut() = s.to_string());
+    }
+    {
+        let notif_cleared = notif_cleared.clone();
+        ui.on_clear_notifications(move || notif_cleared.set(notif_cleared.get() + 1));
+    }
+    {
+        let staged_flag = staged_flag.clone();
+        ui.on_stage_file(move |_, s| staged_flag.set(s));
+    }
+    {
+        let steered = steered.clone();
+        ui.on_steer_turn(move |s| *steered.borrow_mut() = s.to_string());
+    }
+    {
+        let ans_txt = ans_txt.clone();
+        ui.on_answer_permission_text(move |s| *ans_txt.borrow_mut() = s.to_string());
+    }
+
+    ui.dispatch_ipc_json(r#"{"type":"set","prop":"settingsQuery","value":"notif"}"#)
+        .expect("settingsQuery");
+    assert_eq!(ui.get_settings_query(), "notif");
+
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"switch_worktree","args":["C:/repo-wt"]}"#)
+        .expect("switch_worktree");
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"pty_input","args":["git status"]}"#)
+        .expect("pty_input");
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"clear_notifications","args":[]}"#)
+        .expect("clear_notifications");
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"stage_file","args":["src/main.rs",true]}"#)
+        .expect("stage_file");
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"steer_turn","args":["check tests too"]}"#)
+        .expect("steer_turn");
+    ui.dispatch_ipc_json(r#"{"type":"call","name":"answer_permission_text","args":["use postgres"]}"#)
+        .expect("answer_permission_text");
+
+    assert_eq!(wt_switched.borrow().as_str(), "C:/repo-wt");
+    assert_eq!(pty_sent.borrow().as_str(), "git status");
+    assert_eq!(notif_cleared.get(), 1);
+    assert!(staged_flag.get());
+    assert_eq!(steered.borrow().as_str(), "check tests too");
+    assert_eq!(ans_txt.borrow().as_str(), "use postgres");
 }

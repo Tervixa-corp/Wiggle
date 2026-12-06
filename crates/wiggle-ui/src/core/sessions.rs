@@ -1,6 +1,7 @@
 //! The session list, synced with OpenCode ACP `session/list` and persisted
 //! locally at `%USERPROFILE%\.wiggle\sessions.json`.
 
+use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,7 +11,31 @@ use serde_json::Value;
 
 use super::settings::config_dir;
 
-pub const MAX_SESSIONS: usize = 30;
+pub const MAX_SESSIONS: usize = 64;
+
+fn evict_oldest_if_full(sessions: &mut Vec<Session>, protected: &HashSet<String>) {
+    while sessions.len() >= MAX_SESSIONS {
+        let candidate = sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !protected.contains(&s.id))
+            .min_by_key(|(_, s)| s.updated_at)
+            .map(|(i, _)| i)
+            .or_else(|| {
+                sessions
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, s)| s.updated_at)
+                    .map(|(i, _)| i)
+            });
+        match candidate {
+            Some(index) => {
+                sessions.remove(index);
+            }
+            None => break,
+        }
+    }
+}
 
 fn now() -> i64 {
     SystemTime::now()
@@ -60,6 +85,8 @@ pub struct StoredBlock {
     pub kind: i32,
     pub title: String,
     pub subtitle: String,
+    #[serde(default)]
+    pub file_path: String,
     pub body: String,
     pub failed: bool,
     pub diff_added: i32,
@@ -112,10 +139,27 @@ pub struct SessionStore {
     pub sessions: Vec<Session>,
 }
 
+pub fn is_auto_placeholder_title(title: &str) -> bool {
+    let n = title.trim();
+    n.is_empty()
+        || n == "New chat"
+        || n == "Untitled session"
+        || n == "New session"
+        || n.starts_with("New session - ")
+        || n.starts_with("Session ")
+}
+
+fn is_named_auto_clutter(title: &str) -> bool {
+    let n = title.trim();
+    n.is_empty()
+        || n == "Untitled session"
+        || n == "New session"
+        || n.starts_with("New session - ")
+        || n.starts_with("Session ")
+}
+
 fn is_untouched_placeholder(session: &Session) -> bool {
-    let n = session.name.trim();
-    session.messages.is_empty()
-        && (n == "New chat" || n.starts_with("New session - ") || n.starts_with("Session "))
+    session.messages.is_empty() && is_auto_placeholder_title(&session.name)
 }
 
 fn dedup_untouched_placeholders(mut sessions: Vec<Session>) -> Vec<Session> {
@@ -141,9 +185,12 @@ impl SessionStore {
                     .sessions
                     .into_iter()
                     .filter(|session| {
-                        session.is_opencode
+                        (session.is_opencode
                             || !session.messages.is_empty()
-                            || session.updated_at > session.created_at
+                            || session.updated_at > session.created_at)
+                            && !( !session.archived
+                                && session.messages.is_empty()
+                                && is_named_auto_clutter(&session.name) )
                     })
                     .collect();
                 let sessions = dedup_untouched_placeholders(sessions);
@@ -156,16 +203,58 @@ impl SessionStore {
         }
     }
 
-    pub fn upsert_opencode(
+    pub fn prune_auto_placeholders(&mut self, keep_ids: &HashSet<String>) {
+        self.sessions.retain(|s| {
+            keep_ids.contains(&s.id)
+                || s.archived
+                || !s.messages.is_empty()
+                || !is_named_auto_clutter(&s.name)
+        });
+        let mut seen_empty_cwds = std::collections::HashSet::new();
+        let mut order: Vec<(usize, i64)> = self
+            .sessions
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (i, s.updated_at))
+            .collect();
+        order.sort_by_key(|&(_, ts)| std::cmp::Reverse(ts));
+        let mut drop_idx = std::collections::HashSet::new();
+        for (i, _) in order {
+            let s = &self.sessions[i];
+            if !s.archived && is_untouched_placeholder(s) {
+                let cwd_key = s.cwd.to_ascii_lowercase();
+                if keep_ids.contains(&s.id) {
+                    seen_empty_cwds.insert(cwd_key);
+                } else if !seen_empty_cwds.insert(cwd_key) {
+                    drop_idx.insert(i);
+                }
+            }
+        }
+        if !drop_idx.is_empty() {
+            let mut idx = 0usize;
+            self.sessions.retain(|_| {
+                let keep = !drop_idx.contains(&idx);
+                idx += 1;
+                keep
+            });
+        }
+    }
+
+    pub fn upsert_opencode_protected(
         &mut self,
         id: &str,
         title: &str,
         cwd: &str,
         updated_at: i64,
+        protected: &HashSet<String>,
     ) -> usize {
         if let Some(pos) = self.sessions.iter().position(|s| s.id == id) {
-            if !title.trim().is_empty() {
-                self.sessions[pos].name = title.trim().to_string();
+            let incoming = title.trim();
+            if !incoming.is_empty()
+                && (!is_auto_placeholder_title(incoming)
+                    || self.sessions[pos].name.trim().is_empty())
+            {
+                self.sessions[pos].name = incoming.to_string();
             }
             if !cwd.is_empty() {
                 self.sessions[pos].cwd = cwd.to_string();
@@ -176,19 +265,7 @@ impl SessionStore {
             self.sessions[pos].is_opencode = true;
             return pos;
         }
-        while self.sessions.len() >= MAX_SESSIONS {
-            if let Some(oldest) = self
-                .sessions
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, s)| s.updated_at)
-                .map(|(i, _)| i)
-            {
-                self.sessions.remove(oldest);
-            } else {
-                break;
-            }
-        }
+        evict_oldest_if_full(&mut self.sessions, protected);
         let stamp = if updated_at > 0 { updated_at } else { now() };
         let clean_title = if title.trim().is_empty() {
             "New chat".to_string()
@@ -214,23 +291,24 @@ impl SessionStore {
     }
 
     pub fn create_in_workspace(&mut self, cwd: &str) -> usize {
-        while self.sessions.len() >= MAX_SESSIONS {
-            let oldest = self
-                .sessions
-                .iter()
-                .enumerate()
-                .min_by_key(|(_, session)| session.updated_at)
-                .map(|(index, _)| index);
-            match oldest {
-                Some(index) => {
-                    self.sessions.remove(index);
-                }
-                None => break,
-            }
-        }
+        self.create_in_workspace_protected(cwd, &HashSet::new())
+    }
+
+    pub fn create_in_workspace_protected(
+        &mut self,
+        cwd: &str,
+        protected: &HashSet<String>,
+    ) -> usize {
+        evict_oldest_if_full(&mut self.sessions, protected);
         let stamp = now();
+        let mut candidate = format!("s{stamp}");
+        let mut bump = 1u64;
+        while self.sessions.iter().any(|s| s.id == candidate) {
+            candidate = format!("s{stamp}_{bump}");
+            bump += 1;
+        }
         self.sessions.push(Session {
-            id: format!("s{stamp}"),
+            id: candidate,
             name: "New chat".to_string(),
             created_at: stamp,
             updated_at: stamp,
@@ -397,7 +475,10 @@ mod tests {
         let file: SessionFile = serde_json::from_str(&text).expect("parse");
         assert_eq!(file.sessions.len(), MAX_SESSIONS, "cap holds at max");
         assert!(!file.sessions.iter().any(|s| s.id == "s0"));
-        assert!(file.sessions.iter().any(|s| s.id == "s29"));
+        assert!(file
+            .sessions
+            .iter()
+            .any(|s| s.id == format!("s{}", MAX_SESSIONS - 1)));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -422,5 +503,32 @@ mod tests {
         ]);
         let ids: Vec<&str> = cleaned.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(ids, vec!["s4", "s3"]);
+    }
+
+    #[test]
+    fn prunes_auto_generated_session_clutter() {
+        let mk = |id: &str, name: &str, ts: i64| Session {
+            id: id.into(),
+            name: name.into(),
+            created_at: ts,
+            updated_at: ts,
+            cwd: "C:/ws".into(),
+            is_opencode: true,
+            archived: false,
+            messages: Vec::new(),
+        };
+        let mut store = SessionStore {
+            path: PathBuf::from("sessions.json"),
+            sessions: vec![
+                mk("s_real", "Greeting", 5),
+                mk("s_auto1", "New session - 2026-12-03T13:34:00Z", 10),
+                mk("s_auto2", "Untitled session", 20),
+                mk("s_draft", "New chat", 30),
+            ],
+        };
+        let keep: HashSet<String> = ["s_draft".to_string()].into_iter().collect();
+        store.prune_auto_placeholders(&keep);
+        let ids: Vec<&str> = store.sessions.iter().map(|s| s.id.as_str()).collect();
+        assert_eq!(ids, vec!["s_real", "s_draft"]);
     }
 }

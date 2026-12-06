@@ -1,4 +1,4 @@
-// Drawn geometric glyphs matching Freebuff Desktop's exact vector silhouettes.
+// Drawn geometric glyphs matching Wiggle Desktop's uniform 1.5px stroke silhouettes.
 
 import { Theme } from "theme.slint";
 
@@ -10,27 +10,30 @@ component GlyphBase inherits Rectangle {
     background: transparent;
 }
 
-// Official twin-pillar Freebuff logo mark (from src/ui/shell/freebuff-logo.svg).
-export component FreebuffMarkGlyph inherits GlyphBase {
+// Geometric Wiggle [W] monogram mark.
+export component WiggleMarkGlyph inherits GlyphBase {
     Path {
         width: parent.width;
         height: parent.height;
         viewbox-x: 0;
         viewbox-y: 0;
-        viewbox-width: 78;
-        viewbox-height: 78;
-        fill: root.ink;
-        commands: "M0 18.33C0 12.83 0 9.66 0.71 6.99C1.61 3.59 3.59 1.61 6.98 0.71C9.66 0 12.83 0 18.33 0L67.53 0C70.43 0 72.1 0 73.5 0.38C75.29 0.85 76.33 1.89 76.8 3.68C77.18 5.08 77.18 6.75 77.18 9.65C77.18 12.54 77.18 14.21 76.8 15.62C76.33 17.41 75.29 18.45 73.5 18.92C72.1 19.3 70.43 19.3 67.53 19.3L22.67 19.3C20.81 19.3 19.3 20.81 19.3 22.67L19.3 67.54C19.3 70.44 19.3 72.11 18.92 73.51C18.45 75.3 17.4 76.34 15.62 76.81C14.21 77.19 12.54 77.19 9.65 77.19C6.75 77.19 5.08 77.19 3.68 76.81C1.89 76.34 0.85 75.3 0.38 73.51C0 72.11 0 70.44 0 67.54Z M25.08 37.63C25.08 33.87 25.08 31.7 25.58 29.86C26.18 27.55 27.54 26.19 29.86 25.58C31.69 25.09 33.86 25.09 37.63 25.09L54.03 25.09C56.92 25.09 58.59 25.09 60 25.46C61.78 25.94 62.82 26.98 63.3 28.76C63.67 30.17 63.67 31.84 63.67 34.74C63.67 37.63 63.67 39.3 63.3 40.71C62.82 42.49 61.78 43.54 60 44.01C58.59 44.38 56.92 44.38 54.03 44.38L47.76 44.38C45.89 44.38 44.38 45.9 44.38 47.76L44.38 67.54C44.38 70.44 44.38 72.11 44 73.51C43.53 75.3 42.49 76.34 40.7 76.81C39.29 77.19 37.63 77.19 34.73 77.19C31.84 77.19 30.17 77.19 28.76 76.81C26.97 76.34 25.93 75.3 25.46 73.51C25.08 72.11 25.08 70.44 25.08 67.54Z";
+        viewbox-width: 76;
+        viewbox-height: 76;
+        stroke: root.ink;
+        stroke-width: 8px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        fill: transparent;
+        commands: "M 14 22 L 26 54 L 38 30 L 50 54 L 62 22";
     }
 }
 
 export component HomeGlyph inherits GlyphBase {
     Path {
-        x: 2px; y: 1.5px;
-        width: parent.width - 4px;
-        height: parent.height - 3px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 14; viewbox-height: 14;
-        commands: "M 1 6 L 7 1 L 13 6 L 13 13 L 9 13 L 9 8.5 L 5 8.5 L 5 13 L 1 13 Z";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 2 7 L 8 2 L 14 7 L 14 14 L 10 14 L 10 9.5 L 6 9.5 L 6 14 L 2 14 Z";
         stroke: root.ink;
         stroke-width: 1.5px;
         fill: transparent;
@@ -38,52 +41,51 @@ export component HomeGlyph inherits GlyphBase {
 }
 
 export component TemplatesGlyph inherits GlyphBase {
-    Rectangle {
-        x: 2.5px; y: 1.5px;
-        width: parent.width - 5px;
-        height: parent.height - 3px;
-        border-radius: 2px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 3 2 L 13 2 L 13 14 L 3 14 Z M 5 5.5 L 11 5.5 M 5 8.5 L 9.5 8.5 M 5 11.5 L 11 11.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
-    Rectangle { x: 4.5px; y: 5px; width: parent.width - 9px; height: 1.4px; background: root.ink; }
-    Rectangle { x: 4.5px; y: 8px; width: parent.width - 11px; height: 1.4px; background: root.ink; }
-    Rectangle { x: 4.5px; y: 11px; width: parent.width - 9px; height: 1.4px; background: root.ink; }
 }
 
 export component ExplorerGlyph inherits GlyphBase {
-    Rectangle {
-        x: 1.5px; y: 3px;
-        width: 5.5px; height: parent.height - 6px;
-        border-radius: 1.5px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
-    }
-    Rectangle {
-        x: 9px; y: 3px;
-        width: 5.5px; height: parent.height - 6px;
-        border-radius: 1.5px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 2 3 L 7 3 L 7 13 L 2 13 Z M 9.5 3 L 14 3 L 14 13 L 9.5 13 Z";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
 }
 
 export component PluginsGlyph inherits GlyphBase {
-    Rectangle { x: 1.5px; y: 1.5px; width: 5.5px; height: 5.5px; border-radius: 1.5px; border-width: 1.5px; border-color: root.ink; background: transparent; }
-    Rectangle { x: 9px; y: 1.5px; width: 5.5px; height: 5.5px; border-radius: 1.5px; border-width: 1.5px; border-color: root.ink; background: transparent; }
-    Rectangle { x: 1.5px; y: 9px; width: 5.5px; height: 5.5px; border-radius: 1.5px; border-width: 1.5px; border-color: root.ink; background: transparent; }
-    Rectangle { x: 9px; y: 9px; width: 5.5px; height: 5.5px; border-radius: 1.5px; border-width: 1.5px; border-color: root.ink; background: transparent; }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 2 2 L 7 2 L 7 7 L 2 7 Z M 9 2 L 14 2 L 14 7 L 9 7 Z M 2 9 L 7 9 L 7 14 L 2 14 Z M 9 9 L 14 9 L 14 14 L 9 14 Z";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
 }
 
 export component GiftGlyph inherits GlyphBase {
-    Rectangle { x: 2px; y: 5px; width: parent.width - 4px; height: 3px; border-radius: 1px; border-width: 1.4px; border-color: root.ink; background: transparent; }
-    Rectangle { x: 3px; y: 8px; width: parent.width - 6px; height: 6px; border-radius: 1.5px; border-width: 1.4px; border-color: root.ink; background: transparent; }
-    Rectangle { x: 7.3px; y: 5px; width: 1.4px; height: 9px; background: root.ink; }
-    Rectangle { x: 4.5px; y: 2.5px; width: 3px; height: 2.5px; border-radius: 1.2px; border-width: 1.4px; border-color: root.ink; background: transparent; }
-    Rectangle { x: 8.5px; y: 2.5px; width: 3px; height: 2.5px; border-radius: 1.2px; border-width: 1.4px; border-color: root.ink; background: transparent; }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 2.5 5.5 L 13.5 5.5 L 13.5 8 L 2.5 8 Z M 3.5 8 L 12.5 8 L 12.5 13.5 L 3.5 13.5 Z M 8 5.5 L 8 13.5 M 8 5.5 C 5 5.5 4.2 3 6.2 2.8 C 7.5 2.7 8 4.2 8 5.5 C 8 4.2 8.5 2.7 9.8 2.8 C 11.8 3 11 5.5 8 5.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
 }
 
 export component BellGlyph inherits GlyphBase {
@@ -91,65 +93,94 @@ export component BellGlyph inherits GlyphBase {
         width: parent.width;
         height: parent.height;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
-        commands: "M 4 11 L 4 6.5 A 4 4 0 0 1 12 6.5 L 12 11 L 13.5 12.5 L 2.5 12.5 Z";
+        commands: "M 4 11 L 4 6.5 A 4 4 0 0 1 12 6.5 L 12 11 L 13.5 12.5 L 2.5 12.5 Z M 6.8 14 L 9.2 14";
         stroke: root.ink;
         stroke-width: 1.5px;
         fill: transparent;
     }
-    Rectangle { x: 6.8px; y: 13.2px; width: 2.4px; height: 1.4px; border-radius: 0.7px; background: root.ink; }
 }
 
 export component HelpGlyph inherits GlyphBase {
-    Rectangle {
-        x: 1.5px; y: 1.5px;
-        width: parent.width - 3px;
-        height: parent.height - 3px;
-        border-radius: 7px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
-    }
-    Text {
-        text: "?";
-        color: root.ink;
-        font-size: Theme.font-2xs;
-        font-weight: 700;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 8 1.5 A 6.5 6.5 0 1 0 8 14.5 A 6.5 6.5 0 1 0 8 1.5 Z M 6.3 6.2 C 6.5 5.0 7.4 4.5 8.2 4.5 C 9.2 4.5 9.8 5.2 9.8 6.0 C 9.8 6.9 9.0 7.4 8.2 7.8 L 8.0 9.0 M 8.0 11.2 L 8.0 11.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
 }
 
 export component GearGlyph inherits GlyphBase {
-    Rectangle {
-        x: 4.5px; y: 4.5px;
-        width: parent.width - 9px;
-        height: parent.height - 9px;
-        border-radius: 3.5px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 8 5.2 A 2.8 2.8 0 1 0 8 10.8 A 2.8 2.8 0 1 0 8 5.2 Z M 8 1.5 L 8 3.2 M 8 12.8 L 8 14.5 M 1.5 8 L 3.2 8 M 12.8 8 L 14.5 8 M 3.4 3.4 L 4.6 4.6 M 11.4 11.4 L 12.6 12.6 M 12.6 3.4 L 11.4 4.6 M 4.6 11.4 L 3.4 12.6";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
-    Rectangle { x: 7px; y: 1px; width: 2px; height: 3px; background: root.ink; }
-    Rectangle { x: 7px; y: parent.height - 4px; width: 2px; height: 3px; background: root.ink; }
-    Rectangle { x: 1px; y: 7px; width: 3px; height: 2px; background: root.ink; }
-    Rectangle { x: parent.width - 4px; y: 7px; width: 3px; height: 2px; background: root.ink; }
+}
+
+export component UserGlyph inherits GlyphBase {
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 8 3.2 A 2.4 2.4 0 1 0 8 8 A 2.4 2.4 0 1 0 8 3.2 Z M 3.2 13.5 C 3.5 11.0 5.5 9.8 8 9.8 C 10.5 9.8 12.5 11.0 12.8 13.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+}
+
+export component ArchiveBoxGlyph inherits GlyphBase {
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 2 3 L 14 3 L 14 5.5 L 2 5.5 Z M 3 5.5 L 13 5.5 L 13 13 L 3 13 Z M 6.5 8.5 L 9.5 8.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+}
+
+export component CardGlyph inherits GlyphBase {
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 2 3.5 L 14 3.5 L 14 12.5 L 2 12.5 Z M 2 6.5 L 14 6.5 M 4.5 9.8 L 7.5 9.8";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+}
+
+export component CodeSlashGlyph inherits GlyphBase {
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 5 5 L 2 8 L 5 11 M 11 5 L 14 8 L 11 11 M 9 3.5 L 7 12.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
 }
 
 export component SearchGlyph inherits GlyphBase {
-    Rectangle {
-        x: 2px; y: 2px;
-        width: 9.5px; height: 9.5px;
-        border-radius: 4.75px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
-    }
     Path {
-        x: 10.5px; y: 10.5px;
-        width: 4px; height: 4px;
-        commands: "M 0 0 L 4 4";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 7 2.2 A 4.8 4.8 0 1 0 7 11.8 A 4.8 4.8 0 1 0 7 2.2 Z M 10.6 10.6 L 14.2 14.2";
         stroke: root.ink;
         stroke-width: 1.5px;
+        fill: transparent;
     }
 }
 
@@ -182,6 +213,30 @@ export component XGlyph inherits GlyphBase {
     }
 }
 
+export component ChevronDownGlyph inherits GlyphBase {
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
+        commands: "M 2.5 4.2 L 6 7.8 L 9.5 4.2";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+}
+
+export component ChevronRightGlyph inherits GlyphBase {
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
+        commands: "M 4.2 2.5 L 7.8 6 L 4.2 9.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+}
+
 export component ArrowBackGlyph inherits GlyphBase {
     Path {
         width: 11px; height: 10px;
@@ -208,11 +263,10 @@ export component ArrowForwardGlyph inherits GlyphBase {
 
 export component FolderGlyph inherits GlyphBase {
     Path {
-        x: 1px; y: 2px;
-        width: parent.width - 2px;
-        height: parent.height - 4px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 14; viewbox-height: 12;
-        commands: "M 0 2 L 5 2 L 6.5 4 L 14 4 L 14 10.5 L 0 10.5 Z";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 1.5 3.5 L 6 3.5 L 7.5 5.2 L 14.5 5.2 L 14.5 12.5 L 1.5 12.5 Z";
         stroke: root.ink;
         stroke-width: 1.5px;
         fill: transparent;
@@ -220,104 +274,99 @@ export component FolderGlyph inherits GlyphBase {
 }
 
 export component FileGlyph inherits GlyphBase {
-    Rectangle {
-        x: 3px; y: 2px;
-        width: parent.width - 6px;
-        height: parent.height - 4px;
-        border-radius: 2px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 3.5 2 L 12.5 2 L 12.5 14 L 3.5 14 Z M 5.8 6 L 10.2 6 M 5.8 9 L 8.8 9";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
-    Rectangle { x: 5.5px; y: 6px; width: parent.width - 11px; height: 1.2px; background: root.ink; }
-    Rectangle { x: 5.5px; y: 8.5px; width: parent.width - 13px; height: 1.2px; background: root.ink; }
 }
 
 export component TerminalGlyph inherits GlyphBase {
-    Rectangle {
-        x: 1.5px; y: 3px;
-        width: parent.width - 3px;
-        height: parent.height - 6px;
-        border-radius: 2px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
-    }
     Path {
-        x: 4px; y: 6px;
-        width: 4px; height: 5px;
-        commands: "M 0 0 L 3 2.5 L 0 5";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 1.8 3 L 14.2 3 L 14.2 13 L 1.8 13 Z M 4.2 6 L 7.2 8.2 L 4.2 10.4 M 8.5 10.5 L 11.5 10.5";
         stroke: root.ink;
         stroke-width: 1.5px;
+        fill: transparent;
     }
-    Rectangle { x: 9px; y: 10.5px; width: 3px; height: 1.4px; background: root.ink; }
 }
 
 export component GlobeGlyph inherits GlyphBase {
-    Rectangle {
-        x: 1.5px; y: 1.5px;
-        width: parent.width - 3px;
-        height: parent.height - 3px;
-        border-radius: 6.5px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 8 1.8 A 6.2 6.2 0 1 0 8 14.2 A 6.2 6.2 0 1 0 8 1.8 Z M 1.8 8 L 14.2 8 M 8 1.8 C 9.8 4 9.8 12 8 14.2 C 6.2 12 6.2 4 8 1.8";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
-    Rectangle { x: 1.5px; y: 7px; width: parent.width - 3px; height: 1.2px; background: root.ink; }
-    Rectangle { x: 7px; y: 1.5px; width: 1.2px; height: parent.height - 3px; background: root.ink; }
 }
 
 export component MonitorGlyph inherits GlyphBase {
-    Rectangle {
-        x: 1.5px; y: 2.5px;
-        width: parent.width - 3px;
-        height: parent.height - 7px;
-        border-radius: 2px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 1.8 2.5 L 14.2 2.5 L 14.2 11 L 1.8 11 Z M 5 13.5 L 11 13.5 M 8 11 L 8 13.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
-    Rectangle { x: 5px; y: parent.height - 3px; width: parent.width - 10px; height: 1.4px; background: root.ink; }
 }
 
 export component ActivityGlyph inherits GlyphBase {
     Path {
-        x: 1px; y: 2px;
-        width: parent.width - 2px;
-        height: parent.height - 4px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 14; viewbox-height: 12;
-        commands: "M 0 6 L 3.5 6 L 5.5 1 L 8.5 11 L 10.5 6 L 14 6";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 1.5 8 L 4.5 8 L 6.5 2.5 L 9.5 13.5 L 11.5 8 L 14.5 8";
         stroke: root.ink;
         stroke-width: 1.5px;
+        fill: transparent;
     }
 }
 
 export component BranchGlyph inherits GlyphBase {
-    Rectangle { x: 4px; y: 2px; width: 3px; height: 3px; border-radius: 1.5px; border-width: 1.4px; border-color: root.ink; }
-    Rectangle { x: 4px; y: 11px; width: 3px; height: 3px; border-radius: 1.5px; border-width: 1.4px; border-color: root.ink; }
-    Rectangle { x: 10px; y: 5px; width: 3px; height: 3px; border-radius: 1.5px; border-width: 1.4px; border-color: root.ink; }
-    Rectangle { x: 5px; y: 5px; width: 1.4px; height: 6px; background: root.ink; }
     Path {
-        x: 5.5px; y: 7px;
-        width: 5px; height: 4px;
-        commands: "M 0 4 L 4 0";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 4.5 2 A 1.5 1.5 0 1 0 4.5 5 A 1.5 1.5 0 1 0 4.5 2 Z M 4.5 11 A 1.5 1.5 0 1 0 4.5 14 A 1.5 1.5 0 1 0 4.5 11 Z M 11.5 4.5 A 1.5 1.5 0 1 0 11.5 7.5 A 1.5 1.5 0 1 0 11.5 4.5 Z M 4.5 5 L 4.5 11 M 4.5 11 C 4.5 8.5 11.5 9.5 11.5 7.5";
         stroke: root.ink;
-        stroke-width: 1.4px;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
 }
 
 export component ListGlyph inherits GlyphBase {
-    Rectangle { x: 2px; y: 3.5px; width: 2px; height: 1.5px; background: root.ink; }
-    Rectangle { x: 5.5px; y: 3.5px; width: 8.5px; height: 1.5px; background: root.ink; }
-    Rectangle { x: 2px; y: 7.25px; width: 2px; height: 1.5px; background: root.ink; }
-    Rectangle { x: 5.5px; y: 7.25px; width: 8.5px; height: 1.5px; background: root.ink; }
-    Rectangle { x: 2px; y: 11px; width: 2px; height: 1.5px; background: root.ink; }
-    Rectangle { x: 5.5px; y: 11px; width: 8.5px; height: 1.5px; background: root.ink; }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 2 4 L 3.8 4 M 5.8 4 L 14 4 M 2 8 L 3.8 8 M 5.8 8 L 14 8 M 2 12 L 3.8 12 M 5.8 12 L 14 12";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
 }
 
 export component CopyGlyph inherits GlyphBase {
-    Rectangle { x: 5px; y: 2px; width: 8px; height: 9px; border-radius: 1.5px; border-width: 1.4px; border-color: root.ink; }
-    Rectangle { x: 2.5px; y: 5px; width: 8px; height: 9px; border-radius: 1.5px; border-width: 1.4px; border-color: root.ink; background: transparent; }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 5.5 2 L 13 2 L 13 11 L 10.5 11 M 3 5 L 10.5 5 L 10.5 14 L 3 14 Z";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
 }
 
 export component CheckGlyph inherits GlyphBase {
@@ -328,19 +377,19 @@ export component CheckGlyph inherits GlyphBase {
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 10; viewbox-height: 8;
         commands: "M 1 4.2 L 3.8 7 L 9 1";
         stroke: root.ink;
-        stroke-width: 1.6px;
+        stroke-width: 1.5px;
     }
 }
 
 export component SparkleGlyph inherits GlyphBase {
     Path {
-        width: 11px; height: 11px;
+        width: 12px; height: 12px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
-        commands: "M 6 0 L 7.4 4.6 L 12 6 L 7.4 7.4 L 6 12 L 4.6 7.4 L 0 6 L 4.6 4.6 Z";
+        commands: "M 6 0.5 L 7.4 4.6 L 11.5 6 L 7.4 7.4 L 6 11.5 L 4.6 7.4 L 0.5 6 L 4.6 4.6 Z";
         stroke: root.ink;
-        stroke-width: 1.4px;
+        stroke-width: 1.5px;
         fill: transparent;
     }
 }
@@ -352,13 +401,11 @@ export component WarningGlyph inherits GlyphBase {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
-        commands: "M 6 1 L 11 10.5 L 1 10.5 Z";
+        commands: "M 6 1 L 11 10.5 L 1 10.5 Z M 6 4.8 L 6 7.4 M 6 8.9 L 6 9.3";
         stroke: root.ink;
         stroke-width: 1.5px;
         fill: transparent;
     }
-    Rectangle { x: (parent.width - 1.5px) / 2; y: 5px; width: 1.5px; height: 3.5px; background: root.ink; }
-    Rectangle { x: (parent.width - 1.5px) / 2; y: 9.5px; width: 1.5px; height: 1.5px; background: root.ink; }
 }
 
 export component ArrowUpGlyph inherits GlyphBase {
@@ -367,9 +414,9 @@ export component ArrowUpGlyph inherits GlyphBase {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 10; viewbox-height: 11;
-        commands: "M 5 11 L 5 1 M 1 5 L 5 1 L 9 5";
+        commands: "M 5 10.5 L 5 1 M 1.2 4.8 L 5 1 L 8.8 4.8";
         stroke: root.ink;
-        stroke-width: 1.6px;
+        stroke-width: 1.5px;
     }
 }
 
@@ -379,7 +426,7 @@ export component ArrowDownGlyph inherits GlyphBase {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 10; viewbox-height: 11;
-        commands: "M 5 0 L 5 10 M 1 6 L 5 10 L 9 6";
+        commands: "M 5 0.5 L 5 10 M 1.2 6.2 L 5 10 L 8.8 6.2";
         stroke: root.ink;
         stroke-width: 1.5px;
     }
@@ -413,7 +460,7 @@ export component PlayGlyph inherits GlyphBase {
 
 export component MinusGlyph inherits GlyphBase {
     Rectangle {
-        width: 10px; height: 1px;
+        width: 10px; height: 1.5px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         background: root.ink;
@@ -426,7 +473,7 @@ export component SquareGlyph inherits GlyphBase {
         width: 9px; height: 9px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        border-width: 1px;
+        border-width: 1.5px;
         border-color: root.ink;
         background: transparent;
     }
@@ -434,7 +481,7 @@ export component SquareGlyph inherits GlyphBase {
         width: 8px; height: 8px;
         x: (parent.width - self.width) / 2 + 1.5px;
         y: (parent.height - self.height) / 2 - 1.5px;
-        border-width: 1px;
+        border-width: 1.5px;
         border-color: root.ink;
         background: transparent;
     }
@@ -442,97 +489,70 @@ export component SquareGlyph inherits GlyphBase {
         width: 8px; height: 8px;
         x: (parent.width - self.width) / 2 - 1px;
         y: (parent.height - self.height) / 2 + 1px;
-        border-width: 1px;
+        border-width: 1.5px;
         border-color: root.ink;
         background: transparent;
     }
 }
 
 export component MicGlyph inherits GlyphBase {
-    Rectangle {
-        x: (parent.width - 5px) / 2; y: 1px;
-        width: 5px; height: 9px;
-        border-radius: 2.5px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
-    }
     Path {
-        x: 2.5px; y: 4px;
-        width: 10px; height: 8px;
-        commands: "M 0 0 L 0 3 A 5 4 0 0 0 10 3 L 10 0";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 8 1.5 C 6.6 1.5 5.6 2.5 5.6 3.8 L 5.6 7.5 C 5.6 8.8 6.6 9.8 8 9.8 C 9.4 9.8 10.4 8.8 10.4 7.5 L 10.4 3.8 C 10.4 2.5 9.4 1.5 8 1.5 Z M 3.5 6.8 L 3.5 7.5 A 4.5 4.2 0 0 0 12.5 7.5 L 12.5 6.8 M 8 11.7 L 8 14.5";
         stroke: root.ink;
         stroke-width: 1.5px;
-    }
-    Rectangle {
-        x: (parent.width - 1.4px) / 2; y: 13px;
-        width: 1.4px; height: 2px;
-        background: root.ink;
+        fill: transparent;
     }
 }
 
 export component ComposeGlyph inherits GlyphBase {
-    Rectangle {
-        x: 1.5px; y: 3px;
-        width: parent.width - 4px;
-        height: parent.height - 4.5px;
-        border-radius: 2px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
-    }
     Path {
-        x: 6px; y: 1px;
-        width: 9px; height: 9px;
-        commands: "M 0 9 L 1 6 L 6.5 0.5 L 8.5 2.5 L 3 8 Z";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 9 3 L 2.5 3 L 2.5 13.5 L 13 13.5 L 13 7 M 6.5 9.5 L 7.3 6.8 L 12.5 1.6 L 14.4 3.5 L 9.2 8.7 Z";
         stroke: root.ink;
-        stroke-width: 1.4px;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
 }
 
 export component FolderPlusGlyph inherits GlyphBase {
     Path {
-        x: 1px; y: 2px;
-        width: parent.width - 2px;
-        height: parent.height - 4px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 14; viewbox-height: 12;
-        commands: "M 0 2 L 5 2 L 6.5 4 L 14 4 L 14 10.5 L 0 10.5 Z";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 1.5 3.5 L 6 3.5 L 7.5 5.2 L 14.5 5.2 L 14.5 12.5 L 1.5 12.5 Z M 6 9 L 10 9 M 8 7 L 8 11";
         stroke: root.ink;
         stroke-width: 1.5px;
         fill: transparent;
     }
-    Rectangle { x: 4.5px; y: 8.1px; width: 5px; height: 1.3px; background: root.ink; }
-    Rectangle { x: 6.35px; y: 6.2px; width: 1.3px; height: 5px; background: root.ink; }
 }
 
 export component PanelGlyph inherits GlyphBase {
-    Rectangle {
-        x: 1.5px; y: 2.5px;
-        width: parent.width - 3px;
-        height: parent.height - 5px;
-        border-radius: 2.5px;
-        border-width: 1.5px;
-        border-color: root.ink;
-        background: transparent;
-    }
-    Rectangle {
-        x: 10px; y: 2.5px;
-        width: 1.3px; height: parent.height - 5px;
-        background: root.ink;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 2 2.5 L 14 2.5 L 14 13.5 L 2 13.5 Z M 10.2 2.5 L 10.2 13.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
 }
 
 export component ClockGlyph inherits GlyphBase {
-    Rectangle {
-        x: 1.5px; y: 1.5px;
-        width: parent.width - 3px;
-        height: parent.height - 3px;
-        border-radius: 6.5px;
-        border-width: 1.5px;
-        border-color: root.ink;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 8 1.8 A 6.2 6.2 0 1 0 8 14.2 A 6.2 6.2 0 1 0 8 1.8 Z M 8 4.5 L 8 8.2 L 10.6 9.5";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
     }
-    Rectangle { x: 7.3px; y: 4px; width: 1.4px; height: 4.5px; background: root.ink; }
-    Rectangle { x: 7.3px; y: 7.5px; width: 3.5px; height: 1.4px; background: root.ink; }
 }
 
 export component RefreshGlyph inherits GlyphBase {
@@ -549,17 +569,27 @@ export component RefreshGlyph inherits GlyphBase {
 }
 
 export component KeyGlyph inherits GlyphBase {
-    Rectangle { x: 2px; y: 5px; width: 6px; height: 6px; border-radius: 3px; border-width: 1.5px; border-color: root.ink; background: transparent; }
-    Rectangle { x: 7.5px; y: 7.3px; width: 6.5px; height: 1.4px; background: root.ink; }
-    Rectangle { x: 11px; y: 8.5px; width: 1.4px; height: 2px; background: root.ink; }
-    Rectangle { x: 13px; y: 8.5px; width: 1.4px; height: 2px; background: root.ink; }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 5 5.2 A 2.8 2.8 0 1 0 5 10.8 A 2.8 2.8 0 1 0 5 5.2 Z M 7.8 8 L 14.2 8 M 11.5 8 L 11.5 10.5 M 13.8 8 L 13.8 10.2";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
 }
 
 export component PlugGlyph inherits GlyphBase {
-    Rectangle { x: 5px; y: 2px; width: 1.5px; height: 3.5px; background: root.ink; }
-    Rectangle { x: 9.5px; y: 2px; width: 1.5px; height: 3.5px; background: root.ink; }
-    Rectangle { x: 3.5px; y: 5.5px; width: 9px; height: 5px; border-radius: 2.5px; border-width: 1.5px; border-color: root.ink; background: transparent; }
-    Rectangle { x: 7.25px; y: 10.5px; width: 1.5px; height: 3.5px; background: root.ink; }
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 5.8 2.2 L 5.8 5.5 M 10.2 2.2 L 10.2 5.5 M 3.8 5.5 L 12.2 5.5 L 12.2 8.2 C 12.2 10 10.5 11.2 8 11.2 C 5.5 11.2 3.8 10 3.8 8.2 Z M 8 11.2 L 8 14";
+        stroke: root.ink;
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
 }
 
 export component ExternalGlyph inherits GlyphBase {
@@ -576,64 +606,61 @@ export component ExternalGlyph inherits GlyphBase {
 }
 
 export component ForkGlyph inherits GlyphBase {
-    Rectangle { x: 3.5px; y: 2.5px; width: 2.8px; height: 2.8px; border-radius: 1.4px; border-width: 1.4px; border-color: root.ink; }
-    Rectangle { x: 9.7px; y: 2.5px; width: 2.8px; height: 2.8px; border-radius: 1.4px; border-width: 1.4px; border-color: root.ink; }
-    Rectangle { x: 6.6px; y: 10.7px; width: 2.8px; height: 2.8px; border-radius: 1.4px; border-width: 1.4px; border-color: root.ink; }
     Path {
-        width: 12px; height: 12px;
-        x: 2px; y: 2px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
-        commands: "M 2.9 3.5 L 2.9 6 L 6 8 L 9.1 6 L 9.1 3.5 M 6 8 L 6 9";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 4.5 2.5 A 1.3 1.3 0 1 0 4.5 5.1 A 1.3 1.3 0 1 0 4.5 2.5 Z M 11.5 2.5 A 1.3 1.3 0 1 0 11.5 5.1 A 1.3 1.3 0 1 0 11.5 2.5 Z M 8 11.2 A 1.3 1.3 0 1 0 8 13.8 A 1.3 1.3 0 1 0 8 11.2 Z M 4.5 5.1 L 4.5 7 L 8 9 L 11.5 7 L 11.5 5.1 M 8 9 L 8 11.2";
         stroke: root.ink;
-        stroke-width: 1.4px;
+        stroke-width: 1.5px;
         fill: transparent;
     }
 }
 
 export component ThumbsUpGlyph inherits GlyphBase {
     Path {
-        width: 12px; height: 12px;
-        x: 2px; y: 2px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
-        commands: "M 4.2 5.4 L 5.8 1.8 C 6.4 1.8 6.9 2.3 6.9 3.0 L 6.6 4.8 L 9.8 4.8 C 10.4 4.8 10.8 5.3 10.7 5.9 L 10.0 9.6 C 9.9 10.2 9.4 10.5 8.8 10.5 L 4.2 10.5 Z M 1.8 5.4 L 3.4 5.4 L 3.4 10.5 L 1.8 10.5 Z";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 5.6 7 L 7.8 2.4 C 8.6 2.4 9.2 3 9.2 4 L 8.8 6.4 L 13 6.4 C 13.8 6.4 14.3 7 14.2 7.8 L 13.2 12.6 C 13 13.4 12.4 13.8 11.6 13.8 L 5.6 13.8 Z M 2.4 7 L 4.4 7 L 4.4 13.8 L 2.4 13.8 Z";
         stroke: root.ink;
-        stroke-width: 1.35px;
+        stroke-width: 1.5px;
         fill: transparent;
     }
 }
 
 export component ThumbsDownGlyph inherits GlyphBase {
     Path {
-        width: 12px; height: 12px;
-        x: 2px; y: 2px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
-        commands: "M 4.2 6.6 L 5.8 10.2 C 6.4 10.2 6.9 9.7 6.9 9.0 L 6.6 7.2 L 9.8 7.2 C 10.4 7.2 10.8 6.7 10.7 6.1 L 10.0 2.4 C 9.9 1.8 9.4 1.5 8.8 1.5 L 4.2 1.5 Z M 1.8 1.5 L 3.4 1.5 L 3.4 6.6 L 1.8 6.6 Z";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 5.6 8.8 L 7.8 13.4 C 8.6 13.4 9.2 12.8 9.2 11.8 L 8.8 9.4 L 13 9.4 C 13.8 9.4 14.3 8.8 14.2 8 L 13.2 3.2 C 13 2.4 12.4 2 11.6 2 L 5.6 2 Z M 2.4 2 L 4.4 2 L 4.4 8.8 L 2.4 8.8 Z";
         stroke: root.ink;
-        stroke-width: 1.35px;
+        stroke-width: 1.5px;
         fill: transparent;
     }
 }
 
 export component FlameGlyph inherits GlyphBase {
     Path {
-        width: 12px; height: 12px;
-        x: 2px; y: 2px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
-        commands: "M 6.2 1.2 C 7.8 3.2 9.5 4.8 9.5 7.1 C 9.5 9.1 7.9 10.7 6.0 10.7 C 4.1 10.7 2.5 9.1 2.5 7.1 C 2.5 5.4 3.5 4.1 4.5 3.1 C 4.4 4.3 5.1 5.0 5.7 5.2 C 5.5 3.8 5.7 2.4 6.2 1.2 Z";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 8.2 1.8 C 10.4 4.4 12.6 6.4 12.6 9.5 C 12.6 12.2 10.5 14.2 8 14.2 C 5.5 14.2 3.4 12.2 3.4 9.5 C 3.4 7.2 4.7 5.5 6 4.2 C 5.9 5.8 6.8 6.7 7.6 7 C 7.3 5.1 7.6 3.3 8.2 1.8 Z";
         stroke: root.ink;
-        stroke-width: 1.4px;
+        stroke-width: 1.5px;
         fill: root.ink;
     }
 }
 
 export component PencilGlyph inherits GlyphBase {
     Path {
-        width: 12px; height: 12px;
-        x: 2px; y: 2px;
-        viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
-        commands: "M 2.0 8.2 L 2.0 10.0 L 3.8 10.0 L 9.4 4.4 L 7.6 2.6 Z M 6.8 3.4 L 8.6 5.2";
+        width: parent.width;
+        height: parent.height;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+        commands: "M 2.5 11.2 L 2.5 13.5 L 4.8 13.5 L 12.5 5.8 L 10.2 3.5 Z M 9 4.7 L 11.3 7";
         stroke: root.ink;
-        stroke-width: 1.4px;
+        stroke-width: 1.5px;
         fill: transparent;
     }
 }

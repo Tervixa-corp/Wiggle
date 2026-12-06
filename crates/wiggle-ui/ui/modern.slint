@@ -1,36 +1,26 @@
 import {
     ActivityDay, ChangedFileRow, DiffLineRow, FocusState, FollowupChip, McpRow, OptionItem,
     PaletteCard, PreviewSiteRow, ProjectGroup, ProviderRow, QueueRow, RightTabItem,
-    SessionItem, SkillRow, TabItem, TableRowItem, TerminalEntryRow, Theme, TodoRow,
+    SessionItem, SkillRow, TabItem, TerminalEntryRow, Theme, TodoRow,
     TranscriptItem, TreeNode
 } from "theme.slint";
 import {
-    ArrowBackGlyph, ArrowDownGlyph, ArrowForwardGlyph, ArrowUpGlyph, BellGlyph,
-    BranchGlyph, CheckGlyph, ClockGlyph, ComposeGlyph, CopyGlyph, ExplorerGlyph,
-    FileGlyph, FlameGlyph, FolderGlyph, FolderPlusGlyph, ForkGlyph,
-    FreebuffMarkGlyph, GearGlyph, GiftGlyph, HelpGlyph, HomeGlyph, MicGlyph,
-    PanelGlyph, PauseGlyph, PencilGlyph, PlayGlyph, PluginsGlyph, PlusGlyph,
-    RefreshGlyph, SearchGlyph, SparkleGlyph, StopGlyph, TemplatesGlyph,
-    TerminalGlyph, ThumbsDownGlyph, ThumbsUpGlyph, WarningGlyph, XGlyph
+    ChevronDownGlyph, ChevronRightGlyph, FileGlyph, XGlyph
 } from "icons.slint";
-import { WindowButtons } from "caption.slint";
-import {
-    ColorDiffList, ContextProgressRing, DiffTextView, FbButton
-} from "components.slint";
+import { FbButton } from "components.slint";
 import { RightPanel } from "right_panel.slint";
 import {
     AccountPopover, AddPanelTabPopover, AttachMenuPopover, ContextUsagePopover,
     FullSettingsView, HelpShortcutsModal, LocalEnvPopover, ModelPickerPopover,
     NotificationsPopover, ProjectPickerModal, SkillsQuickPopover,
-    WorkspaceManagePopover
+    ThreadSwitcherPopover, WorkspaceManagePopover
 } from "overlays.slint";
-
-import { RailButton, TopIconButton } from "controls.slint";
 import { ComposerPanel } from "composer.slint";
 import { TranscriptView } from "transcript.slint";
 import { PrimaryRail } from "rail.slint";
 import { AppTitleBar } from "titlebar.slint";
 import { SessionSidebar } from "sidebar.slint";
+
 export component ModernShell inherits Rectangle {
     // --- core workspace & session models ---
     in property <[SessionItem]> sessions;
@@ -44,17 +34,15 @@ export component ModernShell inherits Rectangle {
     in property <string> workspace: "workspace";
     in property <string> workspace-full: "";
     in property <string> branch: "main";
-    in property <string> model-label: "opencode/beam-free";
+    in property <string> model-label: "beam-free";
     in property <string> effort-label: "Default";
     in property <string> mode-id: "build";
-    in property <string> status: "OpenCode · ready";
-    in property <string> engine-info: "OpenCode ACP";
+    in property <string> status: "Ready";
+    in property <string> engine-info: "Wiggle ACP";
     in property <string> tokens-label: "";
     in property <string> elapsed-label: "";
     in property <bool> is-busy: false;
     in-out property <string> notice: "";
-    // A failure notice is not a hint: it gets the danger colour and wraps
-    // instead of being cut off at one line.
     in-out property <bool> notice-is-error: false;
     in property <bool> is-maximized: false;
     in property <int> session-count: 0;
@@ -74,12 +62,13 @@ export component ModernShell inherits Rectangle {
     in property <[OptionItem]> git-branches;
     in property <[OptionItem]> recent-projects;
     in-out property <string> model-query: "";
-    in property <string> active-palette: "freebuff";
+    in property <string> active-palette: "wiggle";
 
     in property <string> current-rel-dir: "";
     in property <string> selected-file-path: "";
     in property <string> selected-file-preview: "";
     in property <[ChangedFileRow]> changed-files;
+    in-out property <string> changes-filter: "";
     in property <string> selected-diff-path: "";
     in property <[DiffLineRow]> selected-diff-lines;
     in property <string> selected-diff-text: "";
@@ -95,7 +84,7 @@ export component ModernShell inherits Rectangle {
     in property <[FollowupChip]> followups;
 
     in property <int> usage-remaining: -1;
-    in property <string> usage-tip: "OpenCode engine connected";
+    in property <string> usage-tip: "Engine connected";
     in property <int> usage-used: 0;
     in property <int> usage-limit: 200;
     in property <int> total-sessions-db: 0;
@@ -154,11 +143,7 @@ export component ModernShell inherits Rectangle {
     in property <int> overlay-close-tick: 0;
     in-out property <int> composer-focus-tick: 0;
 
-    // Id of the control that currently owns keyboard focus (`""` when none does).
-    // Every focusable control reports itself to `FocusState` when it gains focus;
-    // `crates/wiggle-ui/tests`-style checks and the focus test read it from here.
     out property <string> focused-control: FocusState.control-id;
-    // How many focus changes have been observed (see `FocusState.seq`).
     out property <int> focus-seq: FocusState.seq;
 
     changed overlay-close-tick => {
@@ -171,9 +156,11 @@ export component ModernShell inherits Rectangle {
     property <bool> manage-popover-open: false;
     property <bool> skills-popover-open: false;
     property <bool> add-panel-tab-open: false;
+    property <bool> thread-menu-open: false;
     property <bool> notifications-open: false;
     property <bool> account-open: false;
     property <bool> archive-expanded: false;
+    property <bool> todo-dock-open: true;
     property <string> rename-buffer: "";
     property <int> slash-sel: 0;
     property <int> mention-sel: 0;
@@ -181,8 +168,8 @@ export component ModernShell inherits Rectangle {
     property <bool> any-popover-open:
         root.model-picker-open || root.attach-menu-open || root.local-env-open
         || root.context-popover-open || root.manage-popover-open || root.skills-popover-open
-        || root.add-panel-tab-open || root.notifications-open || root.account-open
-        || root.slash-menu-open || root.mention-menu-open;
+        || root.add-panel-tab-open || root.thread-menu-open || root.notifications-open
+        || root.account-open || root.slash-menu-open || root.mention-menu-open;
 
     public function close-all-popovers() {
         root.model-picker-open = false;
@@ -192,6 +179,7 @@ export component ModernShell inherits Rectangle {
         root.manage-popover-open = false;
         root.skills-popover-open = false;
         root.add-panel-tab-open = false;
+        root.thread-menu-open = false;
         root.notifications-open = false;
         root.account-open = false;
         root.slash-menu-open = false;
@@ -271,6 +259,7 @@ export component ModernShell inherits Rectangle {
     callback open-dir-entry(string, bool);
     callback navigate-dir-up();
     callback file-filter-changed(string);
+    callback changes-filter-changed(string);
     callback create-file(string);
     callback attach-preview-file();
     callback close-file-preview();
@@ -312,39 +301,38 @@ export component ModernShell inherits Rectangle {
         height: parent.height;
         spacing: 0px;
 
-        // ---------------------------------------------------------------------
-        // Top 44px Titlebar (`shell-tab-row` with interactive tabs + Win11 btns)
-        // ---------------------------------------------------------------------
         AppTitleBar {
-    start-drag() => { root.start-drag(); }
-    toggle-maximize() => { root.toggle-maximize(); }
-    close-all-popovers() => { root.close-all-popovers(); }
-    go-home() => { root.go-home(); }
-    sidebar-open <=> root.sidebar-open;
-    can-go-back: root.can-go-back;
-    nav-back() => { root.nav-back(); }
-    can-go-forward: root.can-go-forward;
-    nav-forward() => { root.nav-forward(); }
-    code-chat-mode <=> root.code-chat-mode;
-    toggle-code-chat-mode(a0) => { root.toggle-code-chat-mode(a0); }
-    open-tabs: root.open-tabs;
-    select-tab(a0) => { root.select-tab(a0); }
-    close-tab(a0) => { root.close-tab(a0); }
-    new-tab() => { root.new-tab(); }
-    right-tabs: root.right-tabs;
-    aux-open <=> root.aux-open;
-    right-tab <=> root.right-tab;
-    switch-right-tab(a0) => { root.switch-right-tab(a0); }
-    add-panel-tab-open <=> root.add-panel-tab-open;
-    toggle-aux-panel() => { root.toggle-aux-panel(); }
-    is-maximized: root.is-maximized;
-    minimize() => { root.minimize(); }
-    close-app() => { root.close-app(); }
+            start-drag() => { root.start-drag(); }
+            toggle-maximize() => { root.toggle-maximize(); }
+            close-all-popovers() => { root.close-all-popovers(); }
+            go-home() => { root.go-home(); }
+            sidebar-open <=> root.sidebar-open;
+            can-go-back: root.can-go-back;
+            nav-back() => { root.nav-back(); }
+            can-go-forward: root.can-go-forward;
+            nav-forward() => { root.nav-forward(); }
+            code-chat-mode <=> root.code-chat-mode;
+            toggle-code-chat-mode(a0) => { root.toggle-code-chat-mode(a0); }
+            active-name: root.active-name;
+            open-tabs: root.open-tabs;
+            thread-menu-open <=> root.thread-menu-open;
+            select-tab(a0) => { root.select-tab(a0); }
+            close-tab(a0) => { root.close-tab(a0); }
+            new-tab() => { root.new-tab(); }
+            right-tabs: root.right-tabs;
+            aux-open <=> root.aux-open;
+            right-tab <=> root.right-tab;
+            settings-open <=> root.settings-open;
+            manage-popover-open <=> root.manage-popover-open;
+            switch-right-tab(a0) => { root.switch-right-tab(a0); }
+            add-panel-tab-open <=> root.add-panel-tab-open;
+            toggle-aux-panel() => { root.toggle-aux-panel(); }
+            is-maximized: root.is-maximized;
+            minimize() => { root.minimize(); }
+            close-app() => { root.close-app(); }
         }
 
-        // ---------------------------------------------------------------------
         // Main Shell Body: 52px Left Rail + Rounded Matte Workspace Frame
-        // ---------------------------------------------------------------------
         Rectangle {
             vertical-stretch: 1;
             background: Theme.bg;
@@ -354,38 +342,42 @@ export component ModernShell inherits Rectangle {
                 height: parent.height;
                 spacing: 0px;
 
-                // -------------------------------------------------------------
-                // A. 52px Left Primary Icon Rail (all 8+ Freebuff rail buttons)
-                // -------------------------------------------------------------
                 PrimaryRail {
-    settings-open <=> root.settings-open;
-    items: root.items;
-    close-all-popovers() => { root.close-all-popovers(); }
-    go-home() => { root.go-home(); }
-    project-picker-open <=> root.project-picker-open;
-    aux-open <=> root.aux-open;
-    right-tab <=> root.right-tab;
-    switch-right-tab(a0) => { root.switch-right-tab(a0); }
-    notifications-open <=> root.notifications-open;
-    is-busy: root.is-busy;
-    last-error: root.last-error;
-    changed-files: root.changed-files;
-    help-modal-open <=> root.help-modal-open;
-    account-open <=> root.account-open;
+                    settings-open <=> root.settings-open;
+                    items: root.items;
+                    close-all-popovers() => { root.close-all-popovers(); }
+                    go-home() => { root.go-home(); }
+                    project-picker-open <=> root.project-picker-open;
+                    aux-open <=> root.aux-open;
+                    right-tab <=> root.right-tab;
+                    switch-right-tab(a0) => { root.switch-right-tab(a0); }
+                    notifications-open <=> root.notifications-open;
+                    is-busy: root.is-busy;
+                    last-error: root.last-error;
+                    changed-files: root.changed-files;
+                    help-modal-open <=> root.help-modal-open;
+                    account-open <=> root.account-open;
                 }
 
-                // -------------------------------------------------------------
-                // B. Rounded Matte Workspace Frame (`padding-right & bottom: 8px`)
-                // -------------------------------------------------------------
+                // Rounded Matte Workspace Frame (`--workspace-corner: 24px`, 5px curved bottom ledge)
                 Rectangle {
                     horizontal-stretch: 1;
                     background: Theme.bg;
+
+                    Rectangle {
+                        x: 0px;
+                        y: Theme.ledge-depth;
+                        width: max(200px, parent.width - Theme.inset);
+                        height: max(200px, parent.height - (Theme.inset + Theme.ledge-depth));
+                        border-radius: Theme.corner;
+                        background: Theme.ledge;
+                    }
 
                     frame := Rectangle {
                         x: 0px;
                         y: 0px;
                         width: max(200px, parent.width - Theme.inset);
-                        height: max(200px, parent.height - Theme.inset);
+                        height: max(200px, parent.height - (Theme.inset + Theme.ledge-depth));
                         border-radius: Theme.corner;
                         background: Theme.panel;
                         border-width: 1px;
@@ -397,40 +389,36 @@ export component ModernShell inherits Rectangle {
                             height: parent.height;
                             spacing: 0px;
 
-                            // -------------------------------------------------
                             // B1. 264px Multi-Project Collapsible Sidebar
-                            // -------------------------------------------------
                             if root.sidebar-open && !root.settings-open : SessionSidebar {
-    pick-project() => { root.pick-project(); }
-    new-session() => { root.new-session(); }
-    search-focus-tick: root.search-focus-tick;
-    query <=> root.query;
-    query-changed(a0) => { root.query-changed(a0); }
-    close-all-popovers() => { root.close-all-popovers(); }
-    project-picker-open <=> root.project-picker-open;
-    daily-hours-label: root.daily-hours-label;
-    aux-open <=> root.aux-open;
-    right-tab <=> root.right-tab;
-    switch-right-tab(a0) => { root.switch-right-tab(a0); }
-    projects: root.projects;
-    toggle-project-expand(a0) => { root.toggle-project-expand(a0); }
-    new-chat-in-project(a0) => { root.new-chat-in-project(a0); }
-    sessions: root.sessions;
-    select-session(a0) => { root.select-session(a0); }
-    rename-buffer <=> root.rename-buffer;
-    begin-rename(a0) => { root.begin-rename(a0); }
-    renaming-id: root.renaming-id;
-    commit-rename(a0, a1) => { root.commit-rename(a0, a1); }
-    toggle-archive-session(a0) => { root.toggle-archive-session(a0); }
-    delete-session(a0) => { root.delete-session(a0); }
-    archived-sessions: root.archived-sessions;
-    archive-expanded <=> root.archive-expanded;
-    usage-remaining: root.usage-remaining;
-    session-timer-label: root.session-timer-label;
-    session-paused: root.session-paused;
-    toggle-session-pause() => { root.toggle-session-pause(); }
-    streak-days: root.streak-days;
-    week-days: root.week-days;
+                                pick-project() => { root.pick-project(); }
+                                new-session() => { root.new-session(); }
+                                search-focus-tick: root.search-focus-tick;
+                                query <=> root.query;
+                                query-changed(a0) => { root.query-changed(a0); }
+                                close-all-popovers() => { root.close-all-popovers(); }
+                                project-picker-open <=> root.project-picker-open;
+                                daily-hours-label: root.daily-hours-label;
+                                aux-open <=> root.aux-open;
+                                right-tab <=> root.right-tab;
+                                switch-right-tab(a0) => { root.switch-right-tab(a0); }
+                                projects: root.projects;
+                                toggle-project-expand(a0) => { root.toggle-project-expand(a0); }
+                                new-chat-in-project(a0) => { root.new-chat-in-project(a0); }
+                                sessions: root.sessions;
+                                select-session(a0) => { root.select-session(a0); }
+                                rename-buffer <=> root.rename-buffer;
+                                begin-rename(a0) => { root.begin-rename(a0); }
+                                renaming-id: root.renaming-id;
+                                commit-rename(a0, a1) => { root.commit-rename(a0, a1); }
+                                toggle-archive-session(a0) => { root.toggle-archive-session(a0); }
+                                delete-session(a0) => { root.delete-session(a0); }
+                                archived-sessions: root.archived-sessions;
+                                archive-expanded <=> root.archive-expanded;
+                                usage-remaining: root.usage-remaining;
+                                session-timer-label: root.session-timer-label;
+                                session-paused: root.session-paused;
+                                toggle-session-pause() => { root.toggle-session-pause(); }
                             }
 
                             if root.sidebar-open && !root.settings-open : Rectangle {
@@ -438,9 +426,7 @@ export component ModernShell inherits Rectangle {
                                 background: Theme.line;
                             }
 
-                            // -------------------------------------------------
                             // B2. Center Agent Viewport & Composer
-                            // -------------------------------------------------
                             if !root.settings-open : Rectangle {
                                 horizontal-stretch: 1;
                                 background: Theme.panel;
@@ -451,183 +437,82 @@ export component ModernShell inherits Rectangle {
                                     height: parent.height;
                                     spacing: 0px;
 
-                                    // Top Chat Pane Toolbar (`chat-pane-toolbar`, uniform 28px controls)
-                                    Rectangle {
-                                        height: 40px;
-                                        background: Theme.panel;
+                                    TranscriptView {
+                                        items: root.items;
+                                        workspace: root.workspace;
+                                        close-all-popovers() => { root.close-all-popovers(); }
+                                        project-picker-open <=> root.project-picker-open;
+                                        branch: root.branch;
+                                        local-env-open <=> root.local-env-open;
+                                        model-label: root.model-label;
+                                        model-picker-open <=> root.model-picker-open;
+                                        send-prompt(a0) => { root.send-prompt(a0); }
+                                        run-review() => { root.run-review(); }
+                                        settings-section <=> root.settings-section;
+                                        settings-open <=> root.settings-open;
+                                        is-busy: root.is-busy;
+                                        edit-user-message(a0) => { root.edit-user-message(a0); }
+                                        copy-text(a0) => { root.copy-text(a0); }
+                                        toggle-turn-group(a0) => { root.toggle-turn-group(a0); }
+                                        toggle-block(a0) => { root.toggle-block(a0); }
+                                        thumbs-feedback(a0, a1) => { root.thumbs-feedback(a0, a1); }
+                                        fork-from-turn(a0) => { root.fork-from-turn(a0); }
+                                        revert-turn(a0) => { root.revert-turn(a0); }
+                                        open-external(a0) => { root.open-external(a0); }
+                                        diff-comment-target <=> root.diff-comment-target;
+                                        diff-comment-draft <=> root.diff-comment-draft;
+                                    }
 
-                                        HorizontalLayout {
-                                            padding-left: 14px;
-                                            padding-right: 14px;
-                                            spacing: 6px;
-
-                                            // Project crumb trigger (exact preferred-width, zero lopsided gap)
-                                            Rectangle {
-                                                width: crumb-row.preferred-width;
+                                    // Todo dock directly above composer
+                                    if root.todos.length > 0 : Rectangle {
+                                        height: td-outer.preferred-height + 8px;
+                                        td-outer := Rectangle {
+                                            x: max(16px, (parent.width - min(720px, parent.width - 40px)) / 2);
+                                            y: 4px;
+                                            width: min(720px, parent.width - 40px);
+                                            height: td-col.preferred-height;
+                                            border-radius: 10px;
+                                            background: Theme.raised;
+                                            border-width: 1px;
+                                            border-color: Theme.matte-edge;
+                                            td-col := VerticalLayout {
+                                                spacing: 0px;
                                                 Rectangle {
-                                                    y: (parent.height - self.height) / 2;
-                                                    width: parent.width;
                                                     height: 28px;
-                                                    border-radius: 7px;
-                                                    background: cr-t.has-hover ? Theme.surface-2 : transparent;
-                                                    cr-t := TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => { root.close-all-popovers(); root.project-picker-open = true; }
-                                                    }
-                                                    crumb-row := HorizontalLayout {
-                                                        padding-left: 8px; padding-right: 8px; spacing: 6px;
-                                                        Rectangle { width: 13px; FolderGlyph { y: (parent.height - self.height) / 2; box: 12px; ink: Theme.text-3; } }
-                                                        Text { text: root.workspace; color: Theme.text; font-size: Theme.font-base; font-weight: 600; vertical-alignment: center; }
-                                                    }
-                                                }
-                                            }
-
-                                            // Branch trigger chip (only when repo has a git branch, or shows Local env)
-                                            if root.branch != "" : Rectangle {
-                                                width: br-row.preferred-width;
-                                                Rectangle {
-                                                    y: (parent.height - self.height) / 2;
-                                                    width: parent.width;
-                                                    height: 28px;
-                                                    border-radius: 7px;
-                                                    background: Theme.surface;
-                                                    border-width: 1px;
-                                                    border-color: br-c-t.has-hover ? Theme.line-strong : Theme.line;
-                                                    br-c-t := TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => {
-                                                            if root.local-env-open {
-                                                                root.close-all-popovers();
-                                                            } else {
-                                                                root.close-all-popovers();
-                                                                root.local-env-open = true;
-                                                            }
-                                                        }
-                                                    }
-                                                    br-row := HorizontalLayout {
-                                                        padding-left: 8px; padding-right: 8px; spacing: 5px;
-                                                        Rectangle { width: 12px; BranchGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.accent; } }
-                                                        Text { text: root.branch; color: Theme.text-2; font-size: Theme.font-sm; vertical-alignment: center; }
-                                                    }
-                                                }
-                                            }
-
-                                            if root.is-busy : Rectangle {
-                                                width: busy-row.preferred-width;
-                                                Rectangle {
-                                                    y: (parent.height - self.height) / 2;
-                                                    width: parent.width;
-                                                    height: 28px;
-                                                    border-radius: 14px;
-                                                    background: Theme.selection;
-                                                    busy-row := HorizontalLayout {
-                                                        padding-left: 9px; padding-right: 9px; spacing: 5px;
+                                                    HorizontalLayout {
+                                                        padding-left: 12px; padding-right: 10px; spacing: 8px;
                                                         Rectangle {
-                                                            width: 7px;
-                                                            Rectangle { y: (parent.height - self.height) / 2; width: 6px; height: 6px; border-radius: 3px; background: Theme.accent; }
+                                                            width: 12px;
+                                                            if root.todo-dock-open : ChevronDownGlyph { y: (parent.height - self.height) / 2; box: 10px; ink: Theme.text-2; }
+                                                            if !root.todo-dock-open : ChevronRightGlyph { y: (parent.height - self.height) / 2; box: 10px; ink: Theme.text-2; }
                                                         }
-                                                        Text {
-                                                            text: root.elapsed-label != "" ? root.elapsed-label : "Working...";
-                                                            color: Theme.accent;
-                                                            font-size: Theme.font-sm;
-                                                            font-weight: 600;
-                                                            vertical-alignment: center;
-                                                        }
+                                                        Text { text: "Tasks"; color: Theme.text-2; font-size: Theme.font-sm; font-weight: 500; vertical-alignment: center; }
+                                                        Text { text: "(" + root.todos.length + ")"; color: Theme.text-3; font-size: Theme.font-sm; vertical-alignment: center; horizontal-stretch: 1; }
                                                     }
+                                                    TouchArea { mouse-cursor: pointer; clicked => { root.todo-dock-open = !root.todo-dock-open; } }
                                                 }
-                                            }
-
-                                            Rectangle { horizontal-stretch: 1; }
-
-                                            // Top-right pane toolbar actions (aligned cleanly at 28px height)
-                                            if (root.total-adds + root.total-dels) > 0 : Rectangle {
-                                                width: chg-row.preferred-width;
-                                                Rectangle {
-                                                    y: (parent.height - self.height) / 2;
-                                                    width: parent.width;
-                                                    height: 28px;
-                                                    border-radius: 7px;
-                                                    background: Theme.surface;
-                                                    border-width: 1px;
-                                                    border-color: chg-t.has-hover ? Theme.line-strong : Theme.line;
-                                                    chg-t := TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => { root.aux-open = true; root.right-tab = 3; root.switch-right-tab(3); }
-                                                    }
-                                                    chg-row := HorizontalLayout {
-                                                        padding-left: 8px; padding-right: 8px; spacing: 5px;
-                                                        Text { text: "+" + root.total-adds; color: Theme.diff-add; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
-                                                        Text { text: "-" + root.total-dels; color: Theme.diff-del; font-size: Theme.font-sm; font-weight: 600; vertical-alignment: center; }
-                                                    }
-                                                }
-                                            }
-
-                                            // Manage dropdown pill (Files & Terminal already live in Right-Pane Tabs)
-                                            Rectangle {
-                                                width: mng-row.preferred-width;
-                                                Rectangle {
-                                                    y: (parent.height - self.height) / 2;
-                                                    width: parent.width;
-                                                    height: 28px;
-                                                    border-radius: 7px;
-                                                    background: root.manage-popover-open || mng-t.has-hover ? Theme.raised : Theme.surface;
-                                                    border-width: 1px;
-                                                    border-color: root.manage-popover-open ? Theme.accent : Theme.line;
-                                                    mng-t := TouchArea {
-                                                        mouse-cursor: pointer;
-                                                        clicked => {
-                                                            if root.manage-popover-open {
-                                                                root.close-all-popovers();
-                                                            } else {
-                                                                root.close-all-popovers();
-                                                                root.manage-popover-open = true;
+                                                if root.todo-dock-open : VerticalLayout {
+                                                    padding-left: 12px; padding-right: 12px; padding-bottom: 8px; spacing: 4px;
+                                                    for td in root.todos : HorizontalLayout {
+                                                        spacing: 8px; height: 18px;
+                                                        Rectangle {
+                                                            width: 12px;
+                                                            Rectangle {
+                                                                y: (parent.height - self.height) / 2;
+                                                                width: 7px; height: 7px; border-radius: 3.5px;
+                                                                background: td.status == "completed"
+                                                                    ? Theme.accent
+                                                                    : (td.status == "in_progress" ? Theme.warn : Theme.text-4);
                                                             }
                                                         }
-                                                    }
-                                                    mng-row := HorizontalLayout {
-                                                        padding-left: 9px; padding-right: 9px; spacing: 5px;
-                                                        Text { text: "Manage"; color: Theme.text; font-size: Theme.font-sm; font-weight: 500; vertical-alignment: center; }
-                                                        Text { text: "v"; color: Theme.text-3; font-size: Theme.font-2xs; vertical-alignment: center; }
+                                                        Text { text: td.content; color: td.status == "completed" ? Theme.text-3 : Theme.text; font-size: Theme.font-sm; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                                                     }
                                                 }
                                             }
                                         }
                                     }
 
-                                    Rectangle { height: 1px; background: Theme.line; }
-
-                                    // -------------------------------------------------
-                                    // Scrollable Transcript OR Centered Freebuff Hero
-                                    // -------------------------------------------------
-                                    TranscriptView {
-    items: root.items;
-    workspace: root.workspace;
-    close-all-popovers() => { root.close-all-popovers(); }
-    project-picker-open <=> root.project-picker-open;
-    branch: root.branch;
-    local-env-open <=> root.local-env-open;
-    model-label: root.model-label;
-    model-picker-open <=> root.model-picker-open;
-    send-prompt(a0) => { root.send-prompt(a0); }
-    run-review() => { root.run-review(); }
-    settings-section <=> root.settings-section;
-    settings-open <=> root.settings-open;
-    is-busy: root.is-busy;
-    edit-user-message(a0) => { root.edit-user-message(a0); }
-    copy-text(a0) => { root.copy-text(a0); }
-    toggle-turn-group(a0) => { root.toggle-turn-group(a0); }
-    toggle-block(a0) => { root.toggle-block(a0); }
-    thumbs-feedback(a0, a1) => { root.thumbs-feedback(a0, a1); }
-    fork-from-turn(a0) => { root.fork-from-turn(a0); }
-    revert-turn(a0) => { root.revert-turn(a0); }
-    open-external(a0) => { root.open-external(a0); }
-    diff-comment-target <=> root.diff-comment-target;
-    diff-comment-draft <=> root.diff-comment-draft;
-    todos: root.todos;
-    followups: root.followups;
-                                    }
-
-                                    // Stopped Turn Resume Banner (Freebuff "Turn stopped. [Resume] [x]")
+                                    // Stopped Turn Resume Banner ("Turn stopped. [Resume] [x]")
                                     if root.session-stopped-banner && !root.is-busy : Rectangle {
                                         height: 36px;
                                         Rectangle {
@@ -635,12 +520,12 @@ export component ModernShell inherits Rectangle {
                                             y: 4px;
                                             width: min(720px, parent.width - 40px);
                                             height: 28px;
-                                            border-radius: 8px;
+                                            border-radius: 10px;
                                             background: Theme.surface;
                                             border-width: 1px;
-                                            border-color: Theme.line-strong;
+                                            border-color: Theme.matte-edge;
                                             HorizontalLayout {
-                                                padding-left: 10px; padding-right: 6px; spacing: 8px;
+                                                padding-left: 12px; padding-right: 6px; spacing: 8px;
                                                 Text { text: "Turn stopped."; color: Theme.text-2; font-size: Theme.font-base; vertical-alignment: center; horizontal-stretch: 1; }
                                                 FbButton { label: "Resume"; primary: true; height: 22px; y: (parent.height - self.height) / 2; clicked => { root.resume-last-turn(); } }
                                                 Rectangle {
@@ -655,7 +540,7 @@ export component ModernShell inherits Rectangle {
                                         }
                                     }
 
-                                    // Queued Turns Banner (`if root.queue-items.length > 0`)
+                                    // Queued Turns Banner
                                     if root.queue-items.length > 0 : Rectangle {
                                         height: q-col.preferred-height + 8px;
                                         q-col := VerticalLayout {
@@ -665,7 +550,7 @@ export component ModernShell inherits Rectangle {
                                             spacing: 3px;
                                             for qi in root.queue-items : Rectangle {
                                                 height: 28px;
-                                                border-radius: 7px;
+                                                border-radius: 8px;
                                                 background: Theme.surface;
                                                 border-width: 1px; border-color: Theme.accent;
                                                 HorizontalLayout {
@@ -681,62 +566,62 @@ export component ModernShell inherits Rectangle {
 
                                     // Composer Footer Section
                                     ComposerPanel {
-    notice <=> root.notice;
-    notice-is-error: root.notice-is-error;
-    diff-comment-target <=> root.diff-comment-target;
-    diff-comment-draft <=> root.diff-comment-draft;
-    add-diff-comment(a0, a1) => { root.add-diff-comment(a0, a1); }
-    diff-comments: root.diff-comments;
-    remove-diff-comment(a0) => { root.remove-diff-comment(a0); }
-    attachments: root.attachments;
-    remove-attachment(a0) => { root.remove-attachment(a0); }
-    composer <=> root.composer;
-    send-composer(a0) => { root.send-composer(a0); }
-    close-all-popovers() => { root.close-all-popovers(); }
-    composer-focus-tick: root.composer-focus-tick;
-    composer-edited(a0) => {
-        root.slash-sel = 0;
-        root.mention-sel = 0;
-        root.composer-edited(a0);
-    }
-    attach-menu-open <=> root.attach-menu-open;
-    mode-id: root.mode-id;
-    approval-mode: root.approval-mode;
-    set-approval-mode(a0) => { root.set-approval-mode(a0); }
-    select-mode(a0) => { root.select-mode(a0); }
-    skills-popover-open <=> root.skills-popover-open;
-    model-picker-open <=> root.model-picker-open;
-    model-label: root.model-label;
-    effort-label: root.effort-label;
-    local-env-open <=> root.local-env-open;
-    any-popover-open: root.any-popover-open;
-    slash-menu-open: root.slash-menu-open;
-    mention-menu-open: root.mention-menu-open;
-    popup-nav(d) => {
-        if root.slash-menu-open && root.slash-commands.length > 0 {
-            root.slash-sel = mod(root.slash-sel + d + root.slash-commands.length, root.slash-commands.length);
-        } else if root.mention-menu-open && root.mention-files.length > 0 {
-            root.mention-sel = mod(root.mention-sel + d + root.mention-files.length, root.mention-files.length);
-        }
-    }
-    popup-accept() => {
-        if root.slash-menu-open && root.slash-commands.length > 0 {
-            root.slash-menu-open = false;
-            root.pick-slash-command(root.slash-commands[min(max(0, root.slash-sel), root.slash-commands.length - 1)].value);
-        } else if root.mention-menu-open && root.mention-files.length > 0 {
-            root.mention-menu-open = false;
-            root.pick-mention-file(root.mention-files[min(max(0, root.mention-sel), root.mention-files.length - 1)].value);
-        }
-    }
-    prompt-history(d) => { root.prompt-history(d); }
-    context-percent: root.context-percent;
-    context-popover-open <=> root.context-popover-open;
-    is-dictating: root.is-dictating;
-    dictate() => { root.dictate(); }
-    is-busy: root.is-busy;
-    cancel-turn() => { root.cancel-turn(); }
-    status: root.status;
-    tokens-label: root.tokens-label;
+                                        notice <=> root.notice;
+                                        notice-is-error: root.notice-is-error;
+                                        diff-comment-target <=> root.diff-comment-target;
+                                        diff-comment-draft <=> root.diff-comment-draft;
+                                        add-diff-comment(a0, a1) => { root.add-diff-comment(a0, a1); }
+                                        diff-comments: root.diff-comments;
+                                        remove-diff-comment(a0) => { root.remove-diff-comment(a0); }
+                                        attachments: root.attachments;
+                                        remove-attachment(a0) => { root.remove-attachment(a0); }
+                                        composer <=> root.composer;
+                                        send-composer(a0) => { root.send-composer(a0); }
+                                        close-all-popovers() => { root.close-all-popovers(); }
+                                        composer-focus-tick: root.composer-focus-tick;
+                                        composer-edited(a0) => {
+                                            root.slash-sel = 0;
+                                            root.mention-sel = 0;
+                                            root.composer-edited(a0);
+                                        }
+                                        attach-menu-open <=> root.attach-menu-open;
+                                        mode-id: root.mode-id;
+                                        approval-mode: root.approval-mode;
+                                        set-approval-mode(a0) => { root.set-approval-mode(a0); }
+                                        select-mode(a0) => { root.select-mode(a0); }
+                                        skills-popover-open <=> root.skills-popover-open;
+                                        model-picker-open <=> root.model-picker-open;
+                                        model-label: root.model-label;
+                                        effort-label: root.effort-label;
+                                        local-env-open <=> root.local-env-open;
+                                        any-popover-open: root.any-popover-open;
+                                        slash-menu-open: root.slash-menu-open;
+                                        mention-menu-open: root.mention-menu-open;
+                                        popup-nav(d) => {
+                                            if root.slash-menu-open && root.slash-commands.length > 0 {
+                                                root.slash-sel = mod(root.slash-sel + d + root.slash-commands.length, root.slash-commands.length);
+                                            } else if root.mention-menu-open && root.mention-files.length > 0 {
+                                                root.mention-sel = mod(root.mention-sel + d + root.mention-files.length, root.mention-files.length);
+                                            }
+                                        }
+                                        popup-accept() => {
+                                            if root.slash-menu-open && root.slash-commands.length > 0 {
+                                                root.slash-menu-open = false;
+                                                root.pick-slash-command(root.slash-commands[min(max(0, root.slash-sel), root.slash-commands.length - 1)].value);
+                                            } else if root.mention-menu-open && root.mention-files.length > 0 {
+                                                root.mention-menu-open = false;
+                                                root.pick-mention-file(root.mention-files[min(max(0, root.mention-sel), root.mention-files.length - 1)].value);
+                                            }
+                                        }
+                                        prompt-history(d) => { root.prompt-history(d); }
+                                        context-percent: root.context-percent;
+                                        context-popover-open <=> root.context-popover-open;
+                                        is-dictating: root.is-dictating;
+                                        dictate() => { root.dictate(); }
+                                        is-busy: root.is-busy;
+                                        cancel-turn() => { root.cancel-turn(); }
+                                        status: root.status;
+                                        tokens-label: root.tokens-label;
                                     }
                                 }
                             }
@@ -746,11 +631,9 @@ export component ModernShell inherits Rectangle {
                                 background: Theme.line;
                             }
 
-                            // -------------------------------------------------
-                            // B3. Right Inspector Panel (6 Tabs)
-                            // -------------------------------------------------
+                            // B3. 440px Right Explorer Panel
                             if root.aux-open && root.code-chat-mode == 0 && !root.settings-open : RightPanel {
-                                width: min(Theme.aux-w, max(280px, parent.width * 0.34));
+                                width: min(Theme.aux-w, max(300px, parent.width * 0.42));
                                 right-tab: root.right-tab;
                                 workspace: root.workspace;
                                 workspace-full: root.workspace-full;
@@ -771,6 +654,7 @@ export component ModernShell inherits Rectangle {
                                 streak-days: root.streak-days;
                                 week-days: root.week-days;
                                 changed-files: root.changed-files;
+                                changes-filter <=> root.changes-filter;
                                 total-adds: root.total-adds;
                                 total-dels: root.total-dels;
                                 finished-runs: root.finished-runs;
@@ -797,6 +681,7 @@ export component ModernShell inherits Rectangle {
                                 open-dir-entry(rel, d) => { root.open-dir-entry(rel, d); }
                                 navigate-dir-up => { root.navigate-dir-up(); }
                                 file-filter-changed(f) => { root.file-filter-changed(f); }
+                                changes-filter-changed(f) => { root.changes-filter-changed(f); }
                                 create-file(n) => { root.create-file(n); }
                                 attach-preview-file => { root.attach-preview-file(); }
                                 close-file-preview => { root.close-file-preview(); }
@@ -816,19 +701,19 @@ export component ModernShell inherits Rectangle {
                                 compact-context => { root.compact-context(); }
                                 pick-slash-command(v) => { root.pick-slash-command(v); }
                                 insert-skill(n) => { root.insert-skill(n); }
-                                open-skill-creator => { root.settings-section = 4; root.settings-open = true; }
+                                open-skill-creator => { root.settings-section = 9; root.settings-open = true; }
                                 pick-project => { root.close-all-popovers(); root.project-picker-open = true; }
                             }
 
-                            // -------------------------------------------------
-                            // B4. Full-Workspace Freebuff Settings Overlay
-                            // -------------------------------------------------
+                            // B4. Full-Workspace 13-Category Wiggle Settings View
                             if root.settings-open : FullSettingsView {
                                 horizontal-stretch: 1;
                                 section <=> root.settings-section;
                                 workspace: root.workspace;
                                 workspace-full: root.workspace-full;
+                                branch: root.branch;
                                 model-label: root.model-label;
+                                active-provider: root.active-provider;
                                 engine-info: root.engine-info;
                                 approval-mode: root.approval-mode;
                                 auto-compact: root.auto-compact;
@@ -840,8 +725,14 @@ export component ModernShell inherits Rectangle {
                                 providers: root.providers;
                                 mcp-servers: root.mcp-servers;
                                 skills: root.skills;
+                                archived-sessions: root.archived-sessions;
                                 usage-tip: root.usage-tip;
                                 usage-remaining: root.usage-remaining;
+                                usage-used: root.usage-used;
+                                usage-limit: root.usage-limit;
+                                streak-days: root.streak-days;
+                                total-sessions-db: root.total-sessions-db;
+                                week-days: root.week-days;
                                 settings-feedback <=> root.settings-feedback;
                                 api-provider-id <=> root.api-provider-id;
                                 api-key-value <=> root.api-key-value;
@@ -855,6 +746,7 @@ export component ModernShell inherits Rectangle {
                                 close => { root.settings-open = false; }
                                 pick-project => { root.project-picker-open = true; }
                                 open-explorer(p) => { root.open-in-explorer(p); }
+                                open-external-terminal => { root.open-external-terminal(); }
                                 set-approval-mode(m) => { root.set-approval-mode(m); }
                                 set-auto-compact(v) => { root.set-auto-compact(v); }
                                 set-auto-compact-threshold(v) => { root.set-auto-compact-threshold(v); }
@@ -875,6 +767,8 @@ export component ModernShell inherits Rectangle {
                                 insert-skill(n) => { root.settings-open = false; root.insert-skill(n); }
                                 restart-engine => { root.restart-engine(); }
                                 open-usage-tab => { root.settings-open = false; root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
+                                toggle-archive-session(id) => { root.toggle-archive-session(id); }
+                                delete-session(id) => { root.delete-session(id); }
                             }
                         }
                     }
@@ -884,19 +778,30 @@ export component ModernShell inherits Rectangle {
     }
 
     // =========================================================================
-    // 2. CLICK-AWAY BACKDROP & FLOATING ANCHORED POPOVERS / MODALS
+    // 2. NON-BLOCKING BACKDROP & FLOATING ANCHORED POPOVERS / MODALS
+    // Scoped below titlebar and right of rail so rail/titlebar clicks NEVER require double-click!
     // =========================================================================
-    if root.help-modal-open || root.project-picker-open : TouchArea {
-        width: parent.width;
-        height: parent.height;
-        clicked => { root.close-all-popovers(); }
-    }
-    if root.any-popover-open && !root.help-modal-open && !root.project-picker-open : TouchArea {
+    if root.any-popover-open || root.help-modal-open || root.project-picker-open : Rectangle {
         x: Theme.rail;
         y: Theme.tabbar;
         width: parent.width - Theme.rail;
         height: parent.height - Theme.tabbar;
-        clicked => { root.close-all-popovers(); }
+        background: (root.help-modal-open || root.project-picker-open) ? #00000072 : transparent;
+
+        TouchArea {
+            clicked => { root.close-all-popovers(); }
+        }
+    }
+
+    // Titlebar Thread Title Dropdown Popover
+    if root.thread-menu-open : ThreadSwitcherPopover {
+        x: Theme.rail + 190px;
+        y: Theme.tabbar + 6px;
+        sessions: root.sessions;
+        workspace: root.workspace;
+        close => { root.thread-menu-open = false; }
+        select-session(id) => { root.select-session(id); }
+        new-session => { root.new-session(); }
     }
 
     // `/` Slash Command Popup above Composer
@@ -905,10 +810,10 @@ export component ModernShell inherits Rectangle {
         y: max(60px, parent.height - self.height - 134px);
         width: 340px;
         height: min(260px, sl-col.preferred-height + 16px);
-        border-radius: 12px;
+        border-radius: Theme.popup-radius;
         background: Theme.float;
         border-width: 1px;
-        border-color: Theme.line-strong;
+        border-color: Theme.matte-edge;
 
         TouchArea {}
         Flickable {
@@ -918,7 +823,7 @@ export component ModernShell inherits Rectangle {
                 padding: 8px; spacing: 2px; width: parent.width;
                 for sc[sc-idx] in root.slash-commands : Rectangle {
                     height: 30px; border-radius: 7px;
-                    background: sc-idx == root.slash-sel ? Theme.raised : (sl-t.has-hover ? Theme.surface-2 : transparent);
+                    background: sc-idx == root.slash-sel ? Theme.selected-row : (sl-t.has-hover ? Theme.surface-2 : transparent);
                     border-width: sc-idx == root.slash-sel ? 1px : 0px;
                     border-color: Theme.line-strong;
                     HorizontalLayout {
@@ -938,10 +843,10 @@ export component ModernShell inherits Rectangle {
         y: max(60px, parent.height - self.height - 134px);
         width: 360px;
         height: min(260px, mn-col.preferred-height + 16px);
-        border-radius: 12px;
+        border-radius: Theme.popup-radius;
         background: Theme.float;
         border-width: 1px;
-        border-color: Theme.line-strong;
+        border-color: Theme.matte-edge;
 
         TouchArea {}
         Flickable {
@@ -951,7 +856,7 @@ export component ModernShell inherits Rectangle {
                 padding: 8px; spacing: 2px; width: parent.width;
                 for mf[mf-idx] in root.mention-files : Rectangle {
                     height: 28px; border-radius: 7px;
-                    background: mf-idx == root.mention-sel ? Theme.raised : (mn-t.has-hover ? Theme.surface-2 : transparent);
+                    background: mf-idx == root.mention-sel ? Theme.selected-row : (mn-t.has-hover ? Theme.surface-2 : transparent);
                     border-width: mf-idx == root.mention-sel ? 1px : 0px;
                     border-color: Theme.line-strong;
                     HorizontalLayout {
@@ -1000,7 +905,7 @@ export component ModernShell inherits Rectangle {
         toggle-free-only => { root.toggle-free-only(); }
         select-model(m) => { root.select-model(m); }
         select-effort(e) => { root.select-effort(e); }
-        open-providers => { root.settings-section = 2; root.settings-open = true; }
+        open-providers => { root.settings-section = 6; root.settings-open = true; }
     }
 
     // Skills Quick Popover
@@ -1012,7 +917,7 @@ export component ModernShell inherits Rectangle {
         close => { root.skills-popover-open = false; }
         insert-skill(n) => { root.insert-skill(n); }
         pick-slash-command(v) => { root.pick-slash-command(v); }
-        open-skill-manager => { root.settings-section = 4; root.settings-open = true; }
+        open-skill-manager => { root.settings-section = 9; root.settings-open = true; }
     }
 
     // Local Workspace & Branch Switcher Popover
@@ -1050,10 +955,10 @@ export component ModernShell inherits Rectangle {
         open-usage-panel => { root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
     }
 
-    // Workspace Manage Dropdown Popover (`Manage v` top right)
+    // Workspace Manage Dropdown Popover (anchored cleanly under titlebar `Manage v`!)
     if root.manage-popover-open : WorkspaceManagePopover {
-        x: max(120px, (root.aux-open && root.code-chat-mode == 0 ? parent.width - Theme.aux-w : parent.width) - self.width - 18px);
-        y: Theme.tabbar + 42px;
+        x: max(120px, (root.aux-open && root.code-chat-mode == 0 ? parent.width - Theme.aux-w : parent.width) - self.width - 14px);
+        y: Theme.tabbar + 6px;
         workspace: root.workspace;
         branch: root.branch;
         has-changes: root.changed-files.length > 0;
@@ -1070,8 +975,8 @@ export component ModernShell inherits Rectangle {
 
     // Add Right Panel Tab (`+` in titlebar right tabs)
     if root.add-panel-tab-open : AddPanelTabPopover {
-        x: max(120px, parent.width - self.width - 160px);
-        y: Theme.tabbar + 4px;
+        x: max(120px, parent.width - self.width - 146px);
+        y: Theme.tabbar + 6px;
         close => { root.add-panel-tab-open = false; }
         open-tab(idx) => { root.aux-open = true; root.right-tab = idx; root.switch-right-tab(idx); }
         open-external-terminal => { root.open-external-terminal(); }
@@ -1102,7 +1007,7 @@ export component ModernShell inherits Rectangle {
         usage-remaining: root.usage-remaining >= 0 ? root.usage-remaining + "%" : "";
         usage-tip: root.usage-tip;
         close => { root.account-open = false; }
-        open-providers => { root.settings-section = 2; root.settings-open = true; }
+        open-providers => { root.settings-section = 6; root.settings-open = true; }
         launch-auth-login => { root.launch-auth-login(); }
         open-usage => { root.aux-open = true; root.right-tab = 4; root.switch-right-tab(4); }
         open-settings => { root.settings-section = 0; root.settings-open = true; }
@@ -1114,7 +1019,7 @@ export component ModernShell inherits Rectangle {
         y: (parent.height - self.height) / 2;
         engine-info: root.engine-info;
         close => { root.help-modal-open = false; }
-        open-shortcuts-settings => { root.settings-section = 6; root.settings-open = true; }
+        open-shortcuts-settings => { root.settings-section = 10; root.settings-open = true; }
     }
 
     // Centered Open Project Workspace Modal

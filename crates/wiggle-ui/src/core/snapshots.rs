@@ -6,13 +6,19 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::process::Command;
 
 const MAX_SNAPSHOT_BYTES: u64 = 2 * 1024 * 1024;
 
+#[derive(Clone)]
+enum SnapshotState {
+    Present(Vec<u8>),
+    TooLarge,
+    Absent,
+}
+
 #[derive(Default)]
 pub struct TurnSnapshotTracker {
-    snapshots: BTreeMap<i32, HashMap<String, Option<Vec<u8>>>>,
+    snapshots: BTreeMap<i32, HashMap<String, SnapshotState>>,
 }
 
 impl TurnSnapshotTracker {
@@ -24,7 +30,7 @@ impl TurnSnapshotTracker {
         let mut map = HashMap::new();
         for rel in git_touched_paths(root) {
             let abs = root.join(&rel);
-            map.insert(rel, read_bounded_bytes(&abs));
+            map.insert(rel, capture_file_state(&abs));
         }
         self.snapshots.insert(turn_id, map);
     }
@@ -42,14 +48,14 @@ impl TurnSnapshotTracker {
         let entry = self.snapshots.entry(turn_id).or_default();
         if let Entry::Vacant(v) = entry.entry(clean) {
             let abs = root.join(v.key());
-            let data = read_bounded_bytes(&abs);
+            let data = capture_file_state(&abs);
             v.insert(data);
         }
     }
 
     /// Restore all files captured at or after `target_turn` to their earliest saved state.
     pub fn revert_to_turn(&mut self, root: &Path, target_turn: i32) -> usize {
-        let mut restore_map: BTreeMap<String, Option<Vec<u8>>> = BTreeMap::new();
+        let mut restore_map: BTreeMap<String, SnapshotState> = BTreeMap::new();
         let keys: Vec<i32> = self
             .snapshots
             .range(target_turn..)
@@ -66,7 +72,7 @@ impl TurnSnapshotTracker {
         for (rel, before) in restore_map {
             let abs = root.join(&rel);
             match before {
-                Some(bytes) => {
+                SnapshotState::Present(bytes) => {
                     if let Some(parent) = abs.parent() {
                         let _ = std::fs::create_dir_all(parent);
                     }
@@ -74,7 +80,10 @@ impl TurnSnapshotTracker {
                         restored += 1;
                     }
                 }
-                None => {
+                SnapshotState::TooLarge => {
+                    // Never delete an oversized file (>2 MiB) that was too large to buffer.
+                }
+                SnapshotState::Absent => {
                     if abs.is_file() && std::fs::remove_file(&abs).is_ok() {
                         restored += 1;
                     }
@@ -83,22 +92,26 @@ impl TurnSnapshotTracker {
         }
         restored
     }
-
-    pub fn clear(&mut self) {
-        self.snapshots.clear();
-    }
 }
 
-fn read_bounded_bytes(path: &Path) -> Option<Vec<u8>> {
-    let meta = std::fs::metadata(path).ok()?;
-    if !meta.is_file() || meta.len() > MAX_SNAPSHOT_BYTES {
-        return None;
+fn capture_file_state(path: &Path) -> SnapshotState {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return SnapshotState::Absent;
+    };
+    if !meta.is_file() {
+        return SnapshotState::Absent;
     }
-    std::fs::read(path).ok()
+    if meta.len() > MAX_SNAPSHOT_BYTES {
+        return SnapshotState::TooLarge;
+    }
+    match std::fs::read(path) {
+        Ok(bytes) => SnapshotState::Present(bytes),
+        Err(_) => SnapshotState::TooLarge,
+    }
 }
 
 fn git_touched_paths(root: &Path) -> Vec<String> {
-    let mut cmd = Command::new("git");
+    let mut cmd = std::process::Command::new("git");
     cmd.args(["status", "--porcelain"]).current_dir(root);
     #[cfg(windows)]
     {
@@ -113,17 +126,7 @@ fn git_touched_paths(root: &Path) -> Vec<String> {
     }
     String::from_utf8_lossy(&out.stdout)
         .lines()
-        .filter_map(|line| {
-            if line.len() < 4 {
-                return None;
-            }
-            let p = line[3..].trim().trim_matches('"').replace('\\', "/");
-            if p.is_empty() || p.starts_with("target/") || p.starts_with(".scratch/") {
-                None
-            } else {
-                Some(p)
-            }
-        })
+        .filter_map(|line| crate::core::workspace::parse_porcelain_entry(line).map(|(_, p)| p))
         .take(64)
         .collect()
 }
@@ -151,6 +154,13 @@ mod tests {
         assert_eq!(count, 2);
         assert_eq!(std::fs::read(&existing).expect("read"), b"v1");
         assert!(!dir.join("added.rs").exists());
+
+        // Oversized (>2 MiB) files must never be erased when reverting a turn.
+        let big = dir.join("big.bin");
+        std::fs::write(&big, vec![0x42u8; (MAX_SNAPSHOT_BYTES + 128) as usize]).expect("write big");
+        mgr.record_path_for_turn(&dir, 3, "big.bin");
+        mgr.revert_to_turn(&dir, 3);
+        assert!(big.is_file());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

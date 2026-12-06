@@ -1,6 +1,6 @@
 import { FocusState, Theme, DiffLineRow } from "theme.slint";
 
-// Reusable Freebuff-styled controls shared across ModernShell, RightPanel, and Overlays.
+// Reusable matte controls shared across ModernShell, RightPanel, and Overlays.
 //
 // Buttons are focusable (`FocusScope`): Tab / Shift+Tab reach them, Enter or Space
 // activates them, and a focus ring marks the current one.
@@ -74,7 +74,7 @@ export component FbButton inherits Rectangle {
 
     height: 28px;
     width: txt.preferred-width + 20px;
-    border-radius: 7px;
+    border-radius: 10px;
     background: root.disabled
         ? Theme.surface
         : (root.primary
@@ -83,7 +83,7 @@ export component FbButton inherits Rectangle {
                 ? (t.has-hover ? Theme.raised : transparent)
                 : (t.has-hover ? Theme.raised : Theme.surface-2)));
     border-width: root.primary || root.subtle ? 0px : 1px;
-    border-color: t.has-hover ? Theme.line-strong : Theme.line;
+    border-color: t.has-hover ? Theme.line-strong : Theme.matte-edge;
     opacity: root.disabled ? 0.5 : 1.0;
 
     txt := Text {
@@ -143,9 +143,9 @@ export component ContextProgressRing inherits Rectangle {
     border-radius: 7px;
     background: root.active ? Theme.raised : (t.has-hover ? Theme.raised : transparent);
 
-    property <brush> ring-ink: root.percent >= 80
-        ? Theme.warn
-        : (root.percent >= 92 ? Theme.danger : (root.percent > 0 ? Theme.accent : Theme.text-4));
+    property <brush> ring-ink: root.percent >= 92
+        ? Theme.danger
+        : (root.percent >= 80 ? Theme.warn : (root.percent > 0 ? Theme.accent : Theme.text-4));
     property <int> clamped-pct: min(99, max(0, root.percent));
 
     // Outer muted track circle
@@ -210,7 +210,7 @@ export component ContextProgressRing inherits Rectangle {
     }
 }
 
-// Color-coded unified diff line renderer matching Freebuff's green/red edit blocks.
+// Color-coded unified diff line renderer for workspace edit blocks.
 export component DiffTextView inherits Rectangle {
     in property <string> raw-diff: "";
     in property <bool> compact: false;

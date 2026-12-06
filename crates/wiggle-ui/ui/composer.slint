@@ -1,7 +1,7 @@
 // The multiline composer card: attachments, model/mode switches, send button and status strip.
 import { FocusState, OptionItem, Theme } from "theme.slint";
 import {
-    ArrowUpGlyph, FolderGlyph, MicGlyph, PlusGlyph,
+    ArrowUpGlyph, ChevronDownGlyph, FolderGlyph, MicGlyph, PlusGlyph,
     StopGlyph, XGlyph
 } from "icons.slint";
 import { ContextProgressRing, FbButton } from "components.slint";
@@ -46,7 +46,7 @@ export component ComposerPanel inherits Rectangle {
     in property <string> status;
     in property <string> tokens-label;
 
-    height: cmp-outer.preferred-height + 14px;
+    height: cmp-outer.preferred-height + 16px;
     background: Theme.panel;
 
     cmp-outer := VerticalLayout {
@@ -202,20 +202,20 @@ export component ComposerPanel inherits Rectangle {
             }
         }
 
-        // Main Multiline Composer Card
+        // Main Multiline Composer Card (--radius-composer: 24px, --surface-2, --matte-edge)
         Rectangle {
-            border-radius: 14px;
-            background: Theme.surface;
+            border-radius: Theme.composer-radius;
+            background: Theme.surface-2;
             border-width: 1px;
-            border-color: composer-in.has-focus ? Theme.accent : Theme.line-strong;
+            border-color: composer-in.has-focus ? Theme.line-strong : Theme.matte-edge;
             height: cmp-card.preferred-height;
 
             cmp-card := VerticalLayout {
-                padding-left: 12px;
-                padding-right: 10px;
-                padding-top: 8px;
-                padding-bottom: 8px;
-                spacing: 6px;
+                padding-left: 14px;
+                padding-right: 12px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 8px;
 
                 // Multiline Input Zone (`Shift+Enter` newline, `Enter` submit)
                 Rectangle {
@@ -224,7 +224,7 @@ export component ComposerPanel inherits Rectangle {
                     if root.composer == "" : Text {
                         x: 0px; y: 0px;
                         width: parent.width;
-                        text: "Ask OpenCode anything...  (@ file, / command, Shift+Enter newline)";
+                        text: "Ask Wiggle anything...  (@ file, / command, Shift+Enter newline)";
                         color: Theme.text-4;
                         font-size: Theme.font-md;
                         wrap: word-wrap;
@@ -311,11 +311,11 @@ export component ComposerPanel inherits Rectangle {
                     height: 28px;
                     spacing: 5px;
 
-                    // '+' Attach / Commands trigger (borderless pill)
+                    // '+' Attach / Commands trigger (borderless squircle)
                     Rectangle {
                         accessible-role: button;
                         accessible-label: "Attach or run a command";
-                        width: 28px; height: 28px; border-radius: 7px;
+                        width: 28px; height: 28px; border-radius: 14px;
                         background: root.attach-menu-open || at-t.has-hover ? Theme.raised : transparent;
                         PlusGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; arm: 10px; ink: Theme.text-2; }
                         at-fs := FocusScope {
@@ -351,19 +351,19 @@ export component ComposerPanel inherits Rectangle {
                         if at-fs.has-focus : Rectangle {
                             x: -1px; y: -1px;
                             width: parent.width + 2px; height: parent.height + 2px;
-                            border-radius: 8px;
+                            border-radius: 15px;
                             border-width: 1px; border-color: Theme.accent;
                             background: transparent;
                         }
                     }
 
-                    // Mode Segment: Build | Plan | Mission | Skills (28px tall, Freebuff sage green active pill)
+                    // Mode Segment: Build | Plan | Mission | Skills (28px tall pill track + sage green active)
                     Rectangle {
                         height: 28px;
                         width: mode-seg.preferred-width;
-                        border-radius: 8px;
-                        background: Theme.panel;
-                        border-width: 1px; border-color: Theme.line;
+                        border-radius: 14px;
+                        background: Theme.track;
+                        border-width: 1px; border-color: Theme.matte-edge;
 
                         mode-seg := HorizontalLayout {
                             padding: 2px;
@@ -373,11 +373,11 @@ export component ComposerPanel inherits Rectangle {
                             Rectangle {
                                 width: 44px; height: 22px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 6px;
-                                background: root.mode-id != "plan" && root.approval-mode != "auto" ? Theme.brand-soft : (mb-t.has-hover ? Theme.surface-2 : transparent);
+                                border-radius: 11px;
+                                background: root.mode-id != "plan" && root.approval-mode != "auto" ? Theme.brand-soft : (mb-t.has-hover ? Theme.raised : transparent);
                                 Text {
                                     text: "Build";
-                                    color: root.mode-id != "plan" && root.approval-mode != "auto" ? Theme.on-accent : Theme.text-3;
+                                    color: root.mode-id != "plan" && root.approval-mode != "auto" ? Theme.on-accent : Theme.text-2;
                                     font-size: Theme.font-sm;
                                     font-weight: root.mode-id != "plan" && root.approval-mode != "auto" ? 600 : 500;
                                     horizontal-alignment: center; vertical-alignment: center;
@@ -391,11 +391,11 @@ export component ComposerPanel inherits Rectangle {
                             Rectangle {
                                 width: 40px; height: 22px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 6px;
-                                background: root.mode-id == "plan" ? Theme.brand-soft : (mp-t.has-hover ? Theme.surface-2 : transparent);
+                                border-radius: 11px;
+                                background: root.mode-id == "plan" ? Theme.brand-soft : (mp-t.has-hover ? Theme.raised : transparent);
                                 Text {
                                     text: "Plan";
-                                    color: root.mode-id == "plan" ? Theme.on-accent : Theme.text-3;
+                                    color: root.mode-id == "plan" ? Theme.on-accent : Theme.text-2;
                                     font-size: Theme.font-sm;
                                     font-weight: root.mode-id == "plan" ? 600 : 500;
                                     horizontal-alignment: center; vertical-alignment: center;
@@ -409,11 +409,11 @@ export component ComposerPanel inherits Rectangle {
                             Rectangle {
                                 width: 52px; height: 22px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 6px;
-                                background: root.mode-id != "plan" && root.approval-mode == "auto" ? Theme.brand-soft : (mm-t.has-hover ? Theme.surface-2 : transparent);
+                                border-radius: 11px;
+                                background: root.mode-id != "plan" && root.approval-mode == "auto" ? Theme.brand-soft : (mm-t.has-hover ? Theme.raised : transparent);
                                 Text {
                                     text: "Mission";
-                                    color: root.mode-id != "plan" && root.approval-mode == "auto" ? Theme.on-accent : Theme.text-3;
+                                    color: root.mode-id != "plan" && root.approval-mode == "auto" ? Theme.on-accent : Theme.text-2;
                                     font-size: Theme.font-sm;
                                     font-weight: root.mode-id != "plan" && root.approval-mode == "auto" ? 600 : 500;
                                     horizontal-alignment: center; vertical-alignment: center;
@@ -427,11 +427,11 @@ export component ComposerPanel inherits Rectangle {
                             Rectangle {
                                 width: 44px; height: 22px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 6px;
-                                background: root.skills-popover-open ? Theme.raised : (ms-t.has-hover ? Theme.surface-2 : transparent);
+                                border-radius: 11px;
+                                background: root.skills-popover-open ? Theme.raised : (ms-t.has-hover ? Theme.raised : transparent);
                                 Text {
                                     text: "Skills";
-                                    color: root.skills-popover-open ? Theme.accent : Theme.text-3;
+                                    color: root.skills-popover-open ? Theme.accent : Theme.text-2;
                                     font-size: Theme.font-sm;
                                     font-weight: root.skills-popover-open ? 600 : 500;
                                     horizontal-alignment: center; vertical-alignment: center;
@@ -451,16 +451,12 @@ export component ComposerPanel inherits Rectangle {
                         }
                     }
 
-                    // Model Selector Trigger (shrinkable cleanly so narrow panes never clip right-side controls)
+                    // Model Selector Trigger
                     Rectangle {
                         height: 28px;
-                        min-width: 56px;
-                        max-width: 210px;
-                        horizontal-stretch: 1;
-                        border-radius: 7px;
+                        width: min(260px, mdl-row.preferred-width);
+                        border-radius: 10px;
                         background: root.model-picker-open || mdl-t.has-hover ? Theme.raised : transparent;
-                        border-width: root.model-picker-open ? 1px : 0px;
-                        border-color: Theme.accent;
 
                         mdl-t := TouchArea {
                             mouse-cursor: pointer;
@@ -483,7 +479,7 @@ export component ComposerPanel inherits Rectangle {
                                 font-weight: 500;
                                 vertical-alignment: center;
                                 overflow: elide;
-                                horizontal-stretch: 1;
+                                max-width: 215px;
                             }
                             if root.effort-label != "" && root.effort-label != "Default" : Text {
                                 text: root.effort-label;
@@ -491,7 +487,10 @@ export component ComposerPanel inherits Rectangle {
                                 font-size: Theme.font-xs;
                                 vertical-alignment: center;
                             }
-                            Text { text: "v"; color: Theme.text-3; font-size: Theme.font-2xs; vertical-alignment: center; }
+                            Rectangle {
+                                width: 11px;
+                                ChevronDownGlyph { y: (parent.height - self.height) / 2; box: 10px; ink: Theme.text-3; }
+                            }
                         }
                     }
 
@@ -501,10 +500,8 @@ export component ComposerPanel inherits Rectangle {
                     Rectangle {
                         height: 28px;
                         width: loc-row.preferred-width;
-                        border-radius: 7px;
+                        border-radius: 10px;
                         background: root.local-env-open || loc-t.has-hover ? Theme.raised : transparent;
-                        border-width: root.local-env-open ? 1px : 0px;
-                        border-color: Theme.accent;
 
                         loc-t := TouchArea {
                             mouse-cursor: pointer;
@@ -522,7 +519,10 @@ export component ComposerPanel inherits Rectangle {
                             padding-left: 8px; padding-right: 8px; spacing: 5px;
                             Rectangle { width: 12px; FolderGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-3; } }
                             Text { text: "Local"; color: Theme.text-2; font-size: Theme.font-sm; vertical-alignment: center; }
-                            Text { text: "v"; color: Theme.text-3; font-size: Theme.font-2xs; vertical-alignment: center; }
+                            Rectangle {
+                                width: 11px;
+                                ChevronDownGlyph { y: (parent.height - self.height) / 2; box: 10px; ink: Theme.text-3; }
+                            }
                         }
                     }
 
@@ -548,7 +548,7 @@ export component ComposerPanel inherits Rectangle {
                     Rectangle {
                         accessible-role: button;
                         accessible-label: "Dictate";
-                        width: 28px; height: 28px; border-radius: 7px;
+                        width: 28px; height: 28px; border-radius: 14px;
                         background: root.is-dictating ? Theme.selection : (mic-t.has-hover ? Theme.raised : transparent);
                         border-width: root.is-dictating ? 1px : 0px; border-color: Theme.accent;
                         MicGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: root.is-dictating ? Theme.accent : Theme.text-2; }
@@ -573,7 +573,7 @@ export component ComposerPanel inherits Rectangle {
                         if mic-fs.has-focus : Rectangle {
                             x: -1px; y: -1px;
                             width: parent.width + 2px; height: parent.height + 2px;
-                            border-radius: 8px;
+                            border-radius: 15px;
                             border-width: 1px; border-color: Theme.accent;
                             background: transparent;
                         }
@@ -583,12 +583,12 @@ export component ComposerPanel inherits Rectangle {
                     Rectangle {
                         accessible-role: button;
                         accessible-label: root.is-busy && root.composer == "" ? "Stop response" : "Send message";
-                        width: 28px; height: 28px; border-radius: 7px;
+                        width: 28px; height: 28px; border-radius: 14px;
                         background: root.is-busy && root.composer == ""
                             ? Theme.danger
-                            : (root.composer != "" ? Theme.brand-soft : (snd-t.has-hover ? Theme.raised : Theme.surface));
-                        border-width: root.composer == "" && !root.is-busy ? 1px : 0px;
-                        border-color: Theme.line;
+                            : (root.composer != "" ? Theme.brand-soft : (snd-t.has-hover ? Theme.raised : Theme.raised));
+                        border-width: 1px;
+                        border-color: root.composer != "" ? Theme.brand-soft : Theme.matte-edge;
 
                         if root.is-busy && root.composer == "" : StopGlyph {
                             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
@@ -630,33 +630,12 @@ export component ComposerPanel inherits Rectangle {
                         if snd-fs.has-focus : Rectangle {
                             x: -1px; y: -1px;
                             width: parent.width + 2px; height: parent.height + 2px;
-                            border-radius: 8px;
+                            border-radius: 15px;
                             border-width: 1px; border-color: Theme.accent;
                             background: transparent;
                         }
                     }
                 }
-            }
-        }
-
-        // Micro Status Strip below composer
-        HorizontalLayout {
-            height: 16px;
-            padding-left: 6px; padding-right: 6px;
-            spacing: 10px;
-            Text {
-                text: root.status + (root.tokens-label != "" ? " · " + root.tokens-label : "");
-                color: Theme.text-4;
-                font-size: Theme.font-xs;
-                vertical-alignment: center;
-                overflow: elide;
-                horizontal-stretch: 1;
-            }
-            Text {
-                text: root.approval-mode == "auto" ? "Mission auto-approve" : "Ask policy · Enter send";
-                color: root.approval-mode == "auto" ? Theme.accent : Theme.text-4;
-                font-size: Theme.font-xs;
-                vertical-alignment: center;
             }
         }
     }

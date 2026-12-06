@@ -211,12 +211,12 @@ pub fn percent(usage: Option<&Usage>) -> i32 {
 pub fn tip(usage: Option<&Usage>) -> String {
     match usage {
         Some(usage) => format!(
-            "{}% left · {} of {} Zen free requests today on this computer · shared by everyone on your network · resets 00:00 UTC",
+            "{}% left · {} of {} built-in free requests today on this computer · shared by everyone on your network · resets 00:00 UTC",
             usage.percent(),
             usage.used,
             usage.limit
         ),
-        None => "free usage unknown · opencode's usage log is not readable".to_string(),
+        None => "free usage unknown · usage log is not readable".to_string(),
     }
 }
 

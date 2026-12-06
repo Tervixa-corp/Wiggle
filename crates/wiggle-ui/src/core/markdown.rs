@@ -1,5 +1,13 @@
 //! Structured Markdown, diff classification, and follow-up suggestion helpers
-//! for rendering OpenCode output inside Freebuff's transcript components.
+//! for rendering OpenCode output inside Wiggle's transcript components.
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InlineSpan {
+    Plain(String),
+    Bold(String),
+    Code(String),
+    Link { text: String, url: String },
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MessageSegment {
@@ -95,19 +103,35 @@ pub fn extract_first_url(text: &str) -> Option<String> {
 
 /// Split an assistant Markdown message into clean prose paragraphs, structured
 /// headings, bulleted symbol pills, fenced code blocks, and GFM tables.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn split_markdown(raw: &str) -> Vec<MessageSegment> {
+    split_markdown_rich(raw)
+        .into_iter()
+        .map(|(seg, _)| seg)
+        .collect()
+}
+
+/// Same as `split_markdown`, while also returning the unstripped inline-markdown
+/// source text for `Prose` and `Bullet` segments so renderers can style `**bold**`,
+/// `` `inline code` `` pills, and `[label](url)` links without breaking plain fallbacks.
+pub fn split_markdown_rich(raw: &str) -> Vec<(MessageSegment, String)> {
     let mut segments = Vec::new();
     let mut prose_lines: Vec<String> = Vec::new();
+    let mut raw_prose_lines: Vec<String> = Vec::new();
     let mut fence: Option<(char, usize)> = None;
     let mut code_lang = String::new();
     let mut code_lines: Vec<&str> = Vec::new();
     let all_lines: Vec<&str> = raw.lines().collect();
 
-    let flush_prose = |lines: &mut Vec<String>, out: &mut Vec<MessageSegment>| {
+    let flush_prose = |lines: &mut Vec<String>,
+                       raw_lines: &mut Vec<String>,
+                       out: &mut Vec<(MessageSegment, String)>| {
         let joined = lines.join("\n").trim().to_string();
+        let raw_joined = raw_lines.join("\n").trim().to_string();
         lines.clear();
+        raw_lines.clear();
         if !joined.is_empty() {
-            out.push(MessageSegment::Prose(joined));
+            out.push((MessageSegment::Prose(joined), raw_joined));
         }
     };
 
@@ -119,10 +143,13 @@ pub fn split_markdown(raw: &str) -> Vec<MessageSegment> {
             if is_fence_close(trimmed, fch, flen) {
                 let code = code_lines.join("\n");
                 code_lines.clear();
-                segments.push(MessageSegment::CodeBlock {
-                    lang: std::mem::take(&mut code_lang),
-                    code,
-                });
+                segments.push((
+                    MessageSegment::CodeBlock {
+                        lang: std::mem::take(&mut code_lang),
+                        code,
+                    },
+                    String::new(),
+                ));
                 fence = None;
             } else {
                 code_lines.push(line);
@@ -131,32 +158,36 @@ pub fn split_markdown(raw: &str) -> Vec<MessageSegment> {
             continue;
         }
         if let Some((fch, flen, lang)) = parse_fence_open(trimmed) {
-            flush_prose(&mut prose_lines, &mut segments);
+            flush_prose(&mut prose_lines, &mut raw_prose_lines, &mut segments);
             fence = Some((fch, flen));
             code_lang = lang.to_string();
             i += 1;
             continue;
         }
         if let Some((level, text)) = parse_heading(line) {
-            flush_prose(&mut prose_lines, &mut segments);
+            flush_prose(&mut prose_lines, &mut raw_prose_lines, &mut segments);
             if !text.is_empty() {
-                segments.push(MessageSegment::Heading { level, text });
+                segments.push((MessageSegment::Heading { level, text }, String::new()));
             }
             i += 1;
             continue;
         }
         if let Some((indent, lead_code, text)) = parse_bullet_lead_code(line) {
-            flush_prose(&mut prose_lines, &mut segments);
-            segments.push(MessageSegment::Bullet {
-                indent,
-                lead_code,
-                text,
-            });
+            flush_prose(&mut prose_lines, &mut raw_prose_lines, &mut segments);
+            let raw_tail = raw_bullet_lead_tail(line).unwrap_or_else(|| text.clone());
+            segments.push((
+                MessageSegment::Bullet {
+                    indent,
+                    lead_code,
+                    text,
+                },
+                raw_tail,
+            ));
             i += 1;
             continue;
         }
         if line.contains('|') && i + 1 < all_lines.len() && is_table_divider(all_lines[i + 1]) {
-            flush_prose(&mut prose_lines, &mut segments);
+            flush_prose(&mut prose_lines, &mut raw_prose_lines, &mut segments);
             let headers = split_table_cells(line);
             let mut rows = Vec::new();
             i += 2;
@@ -164,29 +195,221 @@ pub fn split_markdown(raw: &str) -> Vec<MessageSegment> {
                 rows.push(split_table_cells(all_lines[i]));
                 i += 1;
             }
-            segments.push(MessageSegment::Table { headers, rows });
+            segments.push((MessageSegment::Table { headers, rows }, String::new()));
             continue;
         }
-        prose_lines.push(format_prose_line(line));
+        let formatted = format_prose_line(line);
+        let raw_formatted = format_raw_prose_line(line);
+        prose_lines.push(formatted);
+        raw_prose_lines.push(raw_formatted);
         i += 1;
     }
 
     if fence.is_some() {
         let code = code_lines.join("\n");
         if !code.is_empty() {
-            segments.push(MessageSegment::CodeBlock {
-                lang: code_lang,
-                code,
-            });
+            segments.push((
+                MessageSegment::CodeBlock {
+                    lang: code_lang,
+                    code,
+                },
+                String::new(),
+            ));
         }
     } else {
-        flush_prose(&mut prose_lines, &mut segments);
+        flush_prose(&mut prose_lines, &mut raw_prose_lines, &mut segments);
     }
 
     if segments.is_empty() && !raw.trim().is_empty() {
-        segments.push(MessageSegment::Prose(raw.trim().to_string()));
+        let t = raw.trim().to_string();
+        segments.push((MessageSegment::Prose(t.clone()), t));
     }
     segments
+}
+
+fn raw_bullet_lead_tail(line: &str) -> Option<String> {
+    let spaces = line.chars().take_while(|&c| c == ' ').count();
+    let rest = line[spaces..].strip_prefix("- ").or_else(|| line[spaces..].strip_prefix("* "))?;
+    let after_open = rest.strip_prefix('`')?;
+    let end_tick = after_open.find('`')?;
+    let code = &after_open[..end_tick];
+    if code.is_empty() || code.len() > 60 {
+        return None;
+    }
+    Some(
+        after_open[end_tick + 1..]
+            .trim_start_matches([':', '—', '-', ' '])
+            .trim()
+            .to_string(),
+    )
+}
+
+fn format_raw_prose_line(line: &str) -> String {
+    let t_raw = line.trim();
+    if t_raw.len() >= 3
+        && (t_raw.chars().all(|c| c == '-' || c == ' ') && t_raw.matches('-').count() >= 3
+            || t_raw.chars().all(|c| c == '*' || c == ' ') && t_raw.matches('*').count() >= 3
+            || t_raw.chars().all(|c| c == '_' || c == ' ') && t_raw.matches('_').count() >= 3)
+    {
+        return "────────────────────────".to_string();
+    }
+    let t = line.trim_start();
+    let indent = " ".repeat(line.len().saturating_sub(t.len()));
+    if let Some(rest) = t.strip_prefix("> ") {
+        return format!("{indent}│ {rest}");
+    }
+    if let Some(rest) = t.strip_prefix("- [ ] ").or_else(|| t.strip_prefix("* [ ] ")) {
+        return format!("{indent}☐ {rest}");
+    }
+    if let Some(rest) = t
+        .strip_prefix("- [x] ")
+        .or_else(|| t.strip_prefix("- [X] "))
+        .or_else(|| t.strip_prefix("* [x] "))
+        .or_else(|| t.strip_prefix("* [X] "))
+    {
+        return format!("{indent}☑ {rest}");
+    }
+    if let Some(rest) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) {
+        return format!("{indent}• {rest}");
+    }
+    line.to_string()
+}
+
+/// Parse inline Markdown spans (`code`, **bold**, [label](url)) outside backticks.
+pub fn parse_inline_spans(text: &str) -> Vec<InlineSpan> {
+    let mut out = Vec::new();
+    let mut plain_buf = String::new();
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+
+    let flush_plain = |buf: &mut String, spans: &mut Vec<InlineSpan>| {
+        if !buf.is_empty() {
+            spans.push(InlineSpan::Plain(std::mem::take(buf)));
+        }
+    };
+
+    while i < bytes.len() {
+        // Inline `code`
+        if bytes[i] == b'`' {
+            if let Some(rel_end) = text[i + 1..].find('`') {
+                let inner = &text[i + 1..i + 1 + rel_end];
+                if !inner.is_empty() {
+                    flush_plain(&mut plain_buf, &mut out);
+                    out.push(InlineSpan::Code(inner.to_string()));
+                    i = i + 1 + rel_end + 1;
+                    continue;
+                }
+            }
+        }
+        // Inline **bold**
+        if bytes[i..].starts_with(b"**") {
+            let after = &text[i + 2..];
+            if !after.starts_with(char::is_whitespace) {
+                if let Some(rel_end) = after.find("**") {
+                    if rel_end > 0 {
+                        flush_plain(&mut plain_buf, &mut out);
+                        out.push(InlineSpan::Bold(after[..rel_end].to_string()));
+                        i = i + 2 + rel_end + 2;
+                        continue;
+                    }
+                }
+            }
+        }
+        // Inline [label](url)
+        if bytes[i] == b'[' {
+            if let Some(close_bracket) = text[i + 1..].find("](") {
+                let label = &text[i + 1..i + 1 + close_bracket];
+                let url_start = i + 1 + close_bracket + 2;
+                if let Some(close_paren) = text[url_start..].find(')') {
+                    let url = &text[url_start..url_start + close_paren];
+                    if !label.is_empty() && (url.starts_with("http://") || url.starts_with("https://")) {
+                        flush_plain(&mut plain_buf, &mut out);
+                        out.push(InlineSpan::Link {
+                            text: label.to_string(),
+                            url: url.to_string(),
+                        });
+                        i = url_start + close_paren + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+
+        if let Some(ch) = text[i..].chars().next() {
+            plain_buf.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    flush_plain(&mut plain_buf, &mut out);
+    out
+}
+
+/// Tokenize inline spans into word/pill pieces (`kind: 0 plain, 1 bold, 2 code, 3 link`)
+/// suitable for Slint `FlexboxLayout` wrapping. Returns empty when there is no
+/// rich formatting (bold/code/link) so plain paragraphs use native fast `Text` wrapping.
+pub fn tokenize_inline_for_flow(raw_text: &str) -> Vec<(i32, String, String)> {
+    if raw_text.len() > 1600 || raw_text.contains('\n') {
+        return Vec::new();
+    }
+    let spans = parse_inline_spans(raw_text);
+    let has_rich = spans
+        .iter()
+        .any(|s| !matches!(s, InlineSpan::Plain(_)));
+    if !has_rich {
+        return Vec::new();
+    }
+
+    let push_words = |kind: i32, s: &str, url: &str, out: &mut Vec<(i32, String, String)>| {
+        let chars: Vec<char> = s.chars().collect();
+        let mut idx = 0usize;
+        while idx < chars.len() {
+            let mut token = String::new();
+            while idx < chars.len() && !chars[idx].is_whitespace() {
+                token.push(chars[idx]);
+                idx += 1;
+            }
+            while idx < chars.len() && chars[idx].is_whitespace() {
+                token.push(' ');
+                idx += 1;
+            }
+            if !token.is_empty() {
+                out.push((kind, token, url.to_string()));
+            }
+        }
+    };
+
+    let mut tokens = Vec::new();
+    for (idx, span) in spans.iter().enumerate() {
+        match span {
+            InlineSpan::Plain(p) => push_words(0, p, "", &mut tokens),
+            InlineSpan::Bold(b) => push_words(1, b, "", &mut tokens),
+            InlineSpan::Code(c) => {
+                // Attach tiny spacer before or after code pills cleanly inside FlexboxLayout.
+                tokens.push((2, c.clone(), String::new()));
+                let next_starts_with_punct = match spans.get(idx + 1) {
+                    Some(InlineSpan::Plain(nx)) => nx
+                        .chars()
+                        .next()
+                        .map(|ch| matches!(ch, '.' | ',' | ':' | ';' | ')' | ']' | '!' | '?'))
+                        .unwrap_or(false),
+                    _ => false,
+                };
+                if !next_starts_with_punct && idx + 1 < spans.len() {
+                    if let Some(InlineSpan::Plain(nx)) = spans.get(idx + 1) {
+                        if nx.starts_with(char::is_whitespace) {
+                            tokens.push((0, " ".to_string(), String::new()));
+                        }
+                    } else {
+                        tokens.push((0, " ".to_string(), String::new()));
+                    }
+                }
+            }
+            InlineSpan::Link { text, url } => push_words(3, text, url, &mut tokens),
+        }
+    }
+    tokens
 }
 
 /// Normalize markdown lines into clean readable prose while keeping structure
@@ -471,5 +694,12 @@ mod tests {
         assert_eq!(numbered[2], (2, 11, "-old".into()));
         assert_eq!(numbered[3], (1, 43, "+new".into()));
         assert_eq!(numbered[4], (1, 44, "+two".into()));
+    }
+
+    #[test]
+    fn parses_inline_bold_code_pills_and_flow_tokens() {
+        let tokens = tokenize_inline_for_flow("**AgentRunRequest** refactor — `too_many_arguments`, removed.");
+        assert!(tokens.iter().any(|(k, t, _)| *k == 1 && t == "AgentRunRequest"));
+        assert!(tokens.iter().any(|(k, t, _)| *k == 2 && t == "too_many_arguments"));
     }
 }

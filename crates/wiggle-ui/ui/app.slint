@@ -1,9 +1,10 @@
-import "./fonts/Inter.ttf";
-import "./fonts/CascadiaMono.ttf";
+import "./fonts/Outfit-VariableFont_wght.ttf";
+import "./fonts/DMMono-Regular.ttf";
+import "./fonts/DMMono-Medium.ttf";
 
 import {
-    ActivityDay, ChangedFileRow, ChatLine, DiffLineRow, FollowupChip, McpRow,
-    OptionItem, PaletteCard, PreviewSiteRow, ProjectGroup, ProviderRow, QueueRow,
+    ActivityDay, ChangedFileRow, ChatLine, DiffLineRow, FollowupChip, InlineSpanItem,
+    McpRow, OptionItem, PaletteCard, PreviewSiteRow, ProjectGroup, ProviderRow, QueueRow,
     RightTabItem, SessionItem, SkillRow, TabItem, TerminalEntryRow, Theme,
     TodoRow, TranscriptItem, TreeNode
 } from "theme.slint";
@@ -39,11 +40,11 @@ export component AppWindow inherits Window {
     in-out property <string> workspace: "workspace";
     in-out property <string> workspace-full: "";
     in-out property <string> branch: "main";
-    in-out property <string> model-label: "opencode/beam-free";
+    in-out property <string> model-label: "beam-free";
     in-out property <string> effort-label: "Default";
     in-out property <string> mode-id: "build";
-    in-out property <string> status: "OpenCode · ready";
-    in-out property <string> engine-info: "OpenCode ACP";
+    in-out property <string> status: "Ready";
+    in-out property <string> engine-info: "Wiggle ACP";
     in-out property <string> tokens-label: "";
     in-out property <string> elapsed-label: "";
     in-out property <bool> is-busy: false;
@@ -66,7 +67,7 @@ export component AppWindow inherits Window {
     in-out property <[OptionItem]> git-branches;
     in-out property <[OptionItem]> recent-projects;
     in-out property <string> model-query: "";
-    in-out property <string> active-palette: "freebuff";
+    in-out property <string> active-palette: "wiggle";
 
     in-out property <string> current-rel-dir: "";
     in-out property <string> selected-file-path: "";
@@ -87,7 +88,7 @@ export component AppWindow inherits Window {
     in-out property <[FollowupChip]> followups;
 
     in-out property <int> usage-remaining: -1;
-    in-out property <string> usage-tip: "OpenCode engine connected";
+    in-out property <string> usage-tip: "Engine connected";
     in-out property <int> usage-used: 0;
     in-out property <int> usage-limit: 200;
     in-out property <int> total-sessions-db: 0;
@@ -130,6 +131,7 @@ export component AppWindow inherits Window {
     in-out property <int> overlay-close-tick: 0;
 
     in-out property <string> file-filter: "";
+    in-out property <string> changes-filter: "";
     in-out property <bool> new-file-open: false;
     in-out property <string> new-file-name: "";
     in-out property <string> shell-input: "";
@@ -227,6 +229,7 @@ export component AppWindow inherits Window {
     callback open-dir-entry(string, bool);
     callback navigate-dir-up();
     callback file-filter-changed(string);
+    callback changes-filter-changed(string);
     callback create-file(string);
     callback attach-preview-file();
     callback close-file-preview();
@@ -396,6 +399,7 @@ export component AppWindow inherits Window {
             selected-file-path: root.selected-file-path;
             selected-file-preview: root.selected-file-preview;
             changed-files: root.changed-files;
+            changes-filter <=> root.changes-filter;
             selected-diff-path: root.selected-diff-path;
             selected-diff-lines: root.selected-diff-lines;
             selected-diff-text: root.selected-diff-text;
@@ -539,6 +543,7 @@ export component AppWindow inherits Window {
             open-dir-entry(rel, d) => { root.open-dir-entry(rel, d); }
             navigate-dir-up => { root.navigate-dir-up(); }
             file-filter-changed(f) => { root.file-filter-changed(f); }
+            changes-filter-changed(f) => { root.changes-filter-changed(f); }
             create-file(n) => { root.create-file(n); }
             attach-preview-file => { root.attach-preview-file(); }
             close-file-preview => { root.close-file-preview(); }
@@ -571,7 +576,7 @@ export component AppWindow inherits Window {
             restart-engine => { root.restart-engine(); }
         }
 
-        // OpenCode Question / Plan / Permission Dock Card
+        // Agent Question / Plan / Permission Dock Card
         if root.permission-pending : Rectangle {
             x: max(Theme.inset, (root.width - self.width) / 2);
             y: max(Theme.inset, root.height - self.height - 166px);

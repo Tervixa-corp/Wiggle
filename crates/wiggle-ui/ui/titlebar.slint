@@ -1,8 +1,10 @@
-// Top 44px title bar: caption buttons, nav, Code|Chat switch and chat tabs.
+// Top 44px title bar: sidebar toggle, Back/Forward, Code|Chat switch, thread title dropdown,
+// right workspace actions, docked explorer tabs, and Windows caption buttons.
 import { RightTabItem, TabItem, Theme } from "theme.slint";
 import {
-    ArrowBackGlyph, ArrowForwardGlyph, ExplorerGlyph, FreebuffMarkGlyph,
-    PanelGlyph, PlusGlyph, XGlyph
+    ActivityGlyph, ArrowBackGlyph, ArrowForwardGlyph, BranchGlyph,
+    ChevronDownGlyph, ExplorerGlyph, FileGlyph, FolderGlyph, ListGlyph,
+    PanelGlyph, PlusGlyph, TemplatesGlyph, TerminalGlyph
 } from "icons.slint";
 import { WindowButtons } from "caption.slint";
 import { TopIconButton } from "controls.slint";
@@ -19,13 +21,17 @@ export component AppTitleBar inherits Rectangle {
     callback nav-forward();
     in-out property <int> code-chat-mode;
     callback toggle-code-chat-mode(int);
+    in property <string> active-name: "New chat";
     in property <[TabItem]> open-tabs;
+    in-out property <bool> thread-menu-open: false;
     callback select-tab(int);
     callback close-tab(int);
     callback new-tab();
     in property <[RightTabItem]> right-tabs;
     in-out property <bool> aux-open;
     in-out property <int> right-tab;
+    in-out property <bool> settings-open;
+    in-out property <bool> manage-popover-open;
     callback switch-right-tab(int);
     in-out property <bool> add-panel-tab-open;
     callback toggle-aux-panel();
@@ -51,28 +57,13 @@ export component AppTitleBar inherits Rectangle {
         height: parent.height;
         spacing: 0px;
 
-        // Left rail brand cluster (52px wide aligned cleanly above left rail)
-        Rectangle {
-            width: Theme.rail;
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.close-all-popovers(); root.go-home(); }
-            }
-            FreebuffMarkGlyph {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                box: 17px;
-                ink: Theme.accent;
-            }
-        }
-
-        // Navigation + [Code | Chat] switch + Joined Tab Strip
+        // Top-left nav controls + [Code | Chat] switch + Thread dropdown + Right toolbar
         Rectangle {
             horizontal-stretch: 1;
             HorizontalLayout {
-                padding-left: 4px;
-                padding-right: 6px;
-                spacing: 4px;
+                padding-left: 10px;
+                padding-right: 8px;
+                spacing: 6px;
 
                 // Sidebar toggle
                 Rectangle {
@@ -81,7 +72,10 @@ export component AppTitleBar inherits Rectangle {
                         accessible-name: "Toggle sidebar";
                         y: (parent.height - self.height) / 2;
                         active: root.sidebar-open;
-                        clicked => { root.sidebar-open = !root.sidebar-open; }
+                        clicked => {
+                            root.close-all-popovers();
+                            root.sidebar-open = !root.sidebar-open;
+                        }
                         ExplorerGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: Theme.text-2; }
                     }
                 }
@@ -93,7 +87,7 @@ export component AppTitleBar inherits Rectangle {
                         accessible-name: "Back";
                         y: (parent.height - self.height) / 2;
                         disabled: !root.can-go-back;
-                        clicked => { root.nav-back(); }
+                        clicked => { root.close-all-popovers(); root.nav-back(); }
                         ArrowBackGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 13px; ink: Theme.text-2; }
                     }
                 }
@@ -103,22 +97,22 @@ export component AppTitleBar inherits Rectangle {
                         accessible-name: "Forward";
                         y: (parent.height - self.height) / 2;
                         disabled: !root.can-go-forward;
-                        clicked => { root.nav-forward(); }
+                        clicked => { root.close-all-popovers(); root.nav-forward(); }
                         ArrowForwardGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 13px; ink: Theme.text-2; }
                     }
                 }
 
-                // [Code | Chat] mode pill switch (exact Freebuff signature with sage green active pill)
+                // [Code | Chat] pill switch (track #222622 + sage green active pill)
                 Rectangle {
-                    width: 98px;
+                    width: 96px;
                     Rectangle {
                         y: (parent.height - self.height) / 2;
-                        width: 94px;
+                        width: 92px;
                         height: 28px;
-                        border-radius: 7px;
-                        background: Theme.surface;
+                        border-radius: 14px;
+                        background: Theme.track;
                         border-width: 1px;
-                        border-color: Theme.line;
+                        border-color: Theme.matte-edge;
 
                         HorizontalLayout {
                             padding: 2px;
@@ -127,11 +121,11 @@ export component AppTitleBar inherits Rectangle {
                                 horizontal-stretch: 1;
                                 height: 22px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 5px;
-                                background: root.code-chat-mode == 0 ? Theme.brand-soft : (cm0-t.has-hover ? Theme.surface-2 : transparent);
+                                border-radius: 11px;
+                                background: root.code-chat-mode == 0 ? Theme.brand-soft : (cm0-t.has-hover ? Theme.raised : transparent);
                                 Text {
                                     text: "Code";
-                                    color: root.code-chat-mode == 0 ? Theme.on-accent : Theme.text-3;
+                                    color: root.code-chat-mode == 0 ? Theme.on-accent : Theme.text-2;
                                     font-size: Theme.font-sm;
                                     font-weight: root.code-chat-mode == 0 ? 600 : 500;
                                     horizontal-alignment: center;
@@ -139,18 +133,23 @@ export component AppTitleBar inherits Rectangle {
                                 }
                                 cm0-t := TouchArea {
                                     mouse-cursor: pointer;
-                                    clicked => { root.code-chat-mode = 0; root.toggle-code-chat-mode(0); }
+                                    clicked => {
+                                        root.close-all-popovers();
+                                        root.settings-open = false;
+                                        root.code-chat-mode = 0;
+                                        root.toggle-code-chat-mode(0);
+                                    }
                                 }
                             }
                             Rectangle {
                                 horizontal-stretch: 1;
                                 height: 22px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 5px;
-                                background: root.code-chat-mode == 1 ? Theme.brand-soft : (cm1-t.has-hover ? Theme.surface-2 : transparent);
+                                border-radius: 11px;
+                                background: root.code-chat-mode == 1 ? Theme.brand-soft : (cm1-t.has-hover ? Theme.raised : transparent);
                                 Text {
                                     text: "Chat";
-                                    color: root.code-chat-mode == 1 ? Theme.on-accent : Theme.text-3;
+                                    color: root.code-chat-mode == 1 ? Theme.on-accent : Theme.text-2;
                                     font-size: Theme.font-sm;
                                     font-weight: root.code-chat-mode == 1 ? 600 : 500;
                                     horizontal-alignment: center;
@@ -158,89 +157,58 @@ export component AppTitleBar inherits Rectangle {
                                 }
                                 cm1-t := TouchArea {
                                     mouse-cursor: pointer;
-                                    clicked => { root.code-chat-mode = 1; root.toggle-code-chat-mode(1); }
+                                    clicked => {
+                                        root.close-all-popovers();
+                                        root.settings-open = false;
+                                        root.code-chat-mode = 1;
+                                        root.toggle-code-chat-mode(1);
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Open Workspace Chat Tabs (`for tab in root.open-tabs`)
-                for tab in root.open-tabs : Rectangle {
-                    max-width: 184px;
-                    min-width: 90px;
-                    horizontal-stretch: 0;
+                // Single Thread Title Dropdown (replaces browser tab clutter)
+                Rectangle {
+                    width: min(280px, max(96px, thr-row.preferred-width));
                     Rectangle {
                         y: (parent.height - self.height) / 2;
                         width: parent.width;
                         height: 28px;
-                        border-radius: 7px;
-                        background: tab.active
-                            ? Theme.panel
-                            : (tab-t.has-hover ? Theme.surface-2 : transparent);
-                        border-width: tab.active ? 1px : 0px;
-                        border-color: Theme.line;
+                        border-radius: 12px;
+                        background: root.thread-menu-open || thr-t.has-hover ? Theme.raised : transparent;
 
-                        tab-t := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => { root.close-all-popovers(); root.select-tab(tab.session-id); }
-                        }
-
-                        HorizontalLayout {
-                            padding-left: 8px;
-                            padding-right: 4px;
-                            spacing: 5px;
-
-                            if tab.running || tab.failed : Rectangle {
-                                width: 8px;
-                                Rectangle {
-                                    y: (parent.height - self.height) / 2;
-                                    width: 6px; height: 6px; border-radius: 3px;
-                                    background: tab.failed ? Theme.danger : Theme.accent;
-                                }
-                            }
-
+                        thr-row := HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 8px;
+                            spacing: 6px;
                             Text {
-                                text: tab.title;
-                                color: tab.active ? Theme.text : Theme.text-3;
-                                font-size: Theme.font-sm;
-                                font-weight: tab.active ? 600 : 400;
+                                text: root.active-name != "" ? root.active-name : "New chat";
+                                color: Theme.text;
+                                font-size: Theme.font-base;
+                                font-weight: 500;
                                 vertical-alignment: center;
                                 overflow: elide;
-                                horizontal-stretch: 1;
+                                max-width: 240px;
                             }
-
                             Rectangle {
-                                width: 18px;
-                                Rectangle {
-                                    y: (parent.height - self.height) / 2;
-                                    width: 18px; height: 18px; border-radius: 4px;
-                                    background: x-t.has-hover ? Theme.raised : transparent;
-                                    XGlyph {
-                                        x: (parent.width - self.width) / 2;
-                                        y: (parent.height - self.height) / 2;
-                                        box: 10px; arm: 7px;
-                                        ink: x-t.has-hover ? Theme.text : Theme.text-4;
-                                    }
-                                    x-t := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.close-tab(tab.session-id); }
-                                    }
+                                width: 12px;
+                                ChevronDownGlyph { y: (parent.height - self.height) / 2; box: 11px; ink: Theme.text-3; }
+                            }
+                        }
+
+                        thr-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if root.thread-menu-open {
+                                    root.close-all-popovers();
+                                } else {
+                                    root.close-all-popovers();
+                                    root.thread-menu-open = true;
                                 }
                             }
                         }
-                    }
-                }
-
-                // '+' Open New Tab button
-                Rectangle {
-                    width: 26px;
-                    TopIconButton {
-                        accessible-name: "New tab";
-                        y: (parent.height - self.height) / 2;
-                        width: 26px; height: 26px;
-                        clicked => { root.new-tab(); }
-                        PlusGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 12px; arm: 9px; ink: Theme.text-2; }
                     }
                 }
 
@@ -257,76 +225,116 @@ export component AppTitleBar inherits Rectangle {
                     }
                 }
 
-                // Joined Right-Pane Tabs (`Overview | Terminal | Files | Changes | +`)
-                if root.code-chat-mode == 0 : Rectangle {
-                    width: rtabs-row.preferred-width;
+                // Right Workspace Action Toolbar + Manage Trigger
+                if !root.settings-open : HorizontalLayout {
+                    spacing: 4px;
+
                     Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        width: parent.width;
-                        height: 28px;
-                        border-radius: 8px;
-                        background: Theme.surface;
-                        border-width: 1px;
-                        border-color: Theme.line;
+                        width: 28px;
+                        TopIconButton {
+                            accessible-name: "Changes";
+                            y: (parent.height - self.height) / 2;
+                            active: root.aux-open && root.code-chat-mode == 0 && root.right-tab == 3;
+                            clicked => {
+                                root.close-all-popovers();
+                                root.code-chat-mode = 0;
+                                root.aux-open = true;
+                                root.right-tab = 3;
+                                root.switch-right-tab(3);
+                            }
+                            ListGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: root.aux-open && root.right-tab == 3 ? Theme.text : Theme.text-2; }
+                        }
+                    }
 
-                        rtabs-row := HorizontalLayout {
-                            padding: 2px;
-                            spacing: 2px;
+                    Rectangle {
+                        width: 28px;
+                        TopIconButton {
+                            accessible-name: "Terminal";
+                            y: (parent.height - self.height) / 2;
+                            active: root.aux-open && root.code-chat-mode == 0 && root.right-tab == 2;
+                            clicked => {
+                                root.close-all-popovers();
+                                root.code-chat-mode = 0;
+                                root.aux-open = true;
+                                root.right-tab = 2;
+                                root.switch-right-tab(2);
+                            }
+                            TerminalGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: root.aux-open && root.right-tab == 2 ? Theme.text : Theme.text-2; }
+                        }
+                    }
 
-                            for rt in root.right-tabs : Rectangle {
-                                height: 22px;
-                                y: (parent.height - self.height) / 2;
-                                width: rtab-row.preferred-width;
-                                border-radius: 6px;
-                                background: rt.active && root.aux-open
-                                    ? Theme.raised
-                                    : (rt-t.has-hover ? Theme.surface-2 : transparent);
+                    Rectangle {
+                        width: 28px;
+                        TopIconButton {
+                            accessible-name: "Files";
+                            y: (parent.height - self.height) / 2;
+                            active: root.aux-open && root.code-chat-mode == 0 && root.right-tab == 1;
+                            clicked => {
+                                root.close-all-popovers();
+                                root.code-chat-mode = 0;
+                                root.aux-open = true;
+                                root.right-tab = 1;
+                                root.switch-right-tab(1);
+                            }
+                            FolderGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: root.aux-open && root.right-tab == 1 ? Theme.text : Theme.text-2; }
+                        }
+                    }
 
-                                rt-t := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.close-all-popovers();
-                                        root.aux-open = true;
-                                        root.right-tab = rt.id;
-                                        root.switch-right-tab(rt.id);
-                                    }
+                    Rectangle {
+                        width: 28px;
+                        TopIconButton {
+                            accessible-name: "Toggle right panel";
+                            y: (parent.height - self.height) / 2;
+                            active: root.aux-open && root.code-chat-mode == 0;
+                            disabled: root.code-chat-mode != 0;
+                            clicked => {
+                                root.close-all-popovers();
+                                if root.code-chat-mode == 0 {
+                                    root.aux-open = !root.aux-open;
+                                    root.toggle-aux-panel();
                                 }
+                            }
+                            PanelGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: root.aux-open && root.code-chat-mode == 0 ? Theme.text : Theme.text-2; }
+                        }
+                    }
 
-                                rtab-row := HorizontalLayout {
-                                    padding-left: 7px; padding-right: 7px; spacing: 4px;
-                                    Text {
-                                        text: rt.label;
-                                        color: rt.active && root.aux-open ? Theme.text : Theme.text-3;
-                                        font-size: Theme.font-sm;
-                                        font-weight: rt.active && root.aux-open ? 600 : 500;
-                                        vertical-alignment: center;
-                                    }
-                                    if rt.badge != "" : Text {
-                                        text: rt.badge;
-                                        color: Theme.accent;
-                                        font-size: Theme.font-xs;
-                                        font-weight: 600;
-                                        vertical-alignment: center;
-                                    }
+                    // `Manage v` pill inside the 44px titlebar
+                    Rectangle {
+                        width: mng-row.preferred-width;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: parent.width;
+                            height: 28px;
+                            border-radius: 14px;
+                            background: root.manage-popover-open || mng-t.has-hover ? Theme.raised : Theme.surface-2;
+                            border-width: 1px;
+                            border-color: root.manage-popover-open ? Theme.line-strong : Theme.matte-edge;
+
+                            mng-row := HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 9px;
+                                spacing: 5px;
+                                Text {
+                                    text: "Manage";
+                                    color: Theme.text;
+                                    font-size: Theme.font-sm;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: 11px;
+                                    ChevronDownGlyph { y: (parent.height - self.height) / 2; box: 10px; ink: Theme.text-3; }
                                 }
                             }
 
-                            // '+' open right tab menu
-                            Rectangle {
-                                width: 22px; height: 22px;
-                                y: (parent.height - self.height) / 2;
-                                border-radius: 6px;
-                                background: root.add-panel-tab-open || rt-add.has-hover ? Theme.raised : transparent;
-                                PlusGlyph {
-                                    x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2;
-                                    box: 12px; arm: 8px;
-                                    ink: Theme.text-3;
-                                }
-                                rt-add := TouchArea {
-                                    mouse-cursor: pointer;
-                                    clicked => {
-                                        root.add-panel-tab-open = !root.add-panel-tab-open;
+                            mng-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if root.manage-popover-open {
+                                        root.close-all-popovers();
+                                    } else {
+                                        root.close-all-popovers();
+                                        root.manage-popover-open = true;
                                     }
                                 }
                             }
@@ -334,21 +342,71 @@ export component AppTitleBar inherits Rectangle {
                     }
                 }
 
-                // Toggle right panel collapse/expand
-                Rectangle {
-                    width: 28px;
-                    TopIconButton {
-                        accessible-name: "Toggle right panel";
-                        y: (parent.height - self.height) / 2;
-                        active: root.aux-open && root.code-chat-mode == 0;
-                        disabled: root.code-chat-mode != 0;
-                        clicked => {
-                            if root.code-chat-mode == 0 {
-                                root.aux-open = !root.aux-open;
-                                root.toggle-aux-panel();
+                // Connected Right Explorer Tabs (Overview | Files | Terminal | Changes | +)
+                if root.code-chat-mode == 0 && root.aux-open && !root.settings-open : HorizontalLayout {
+                    padding-left: 6px;
+                    spacing: 2px;
+
+                    for rt in root.right-tabs : Rectangle {
+                        width: 34px;
+                        height: Theme.tabbar;
+                        Rectangle {
+                            x: 0px;
+                            y: 7px;
+                            width: parent.width;
+                            height: rt.active ? 37px : 30px;
+                            border-top-left-radius: 10px;
+                            border-top-right-radius: 10px;
+                            border-bottom-left-radius: rt.active ? 0px : 10px;
+                            border-bottom-right-radius: rt.active ? 0px : 10px;
+                            background: rt.active ? Theme.panel : (rt-t.has-hover ? Theme.raised : transparent);
+
+                            if rt.id == 0 : ActivityGlyph { x: (parent.width - self.width) / 2; y: 8px; box: 14px; ink: rt.active ? Theme.text : Theme.text-3; }
+                            if rt.id == 1 : FolderGlyph { x: (parent.width - self.width) / 2; y: 8px; box: 14px; ink: rt.active ? Theme.text : Theme.text-3; }
+                            if rt.id == 2 : TerminalGlyph { x: (parent.width - self.width) / 2; y: 8px; box: 14px; ink: rt.active ? Theme.text : Theme.text-3; }
+                            if rt.id == 3 : BranchGlyph { x: (parent.width - self.width) / 2; y: 8px; box: 14px; ink: rt.active ? Theme.text : Theme.text-3; }
+                            if rt.id == 4 : FileGlyph { x: (parent.width - self.width) / 2; y: 8px; box: 14px; ink: rt.active ? Theme.text : Theme.text-3; }
+                            if rt.id == 5 : TemplatesGlyph { x: (parent.width - self.width) / 2; y: 8px; box: 14px; ink: rt.active ? Theme.text : Theme.text-3; }
+
+                            if rt.badge != "" : Rectangle {
+                                x: parent.width - 10px;
+                                y: 5px;
+                                width: 6px;
+                                height: 6px;
+                                border-radius: 3px;
+                                background: Theme.accent;
+                            }
+
+                            rt-t := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.close-all-popovers();
+                                    root.aux-open = true;
+                                    root.right-tab = rt.id;
+                                    root.switch-right-tab(rt.id);
+                                }
                             }
                         }
-                        PanelGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 14px; ink: root.aux-open && root.code-chat-mode == 0 ? Theme.accent : Theme.text-2; }
+                    }
+
+                    // '+' open right tab menu
+                    Rectangle {
+                        width: 26px;
+                        TopIconButton {
+                            accessible-name: "Add panel tab";
+                            y: (parent.height - self.height) / 2;
+                            width: 26px; height: 26px;
+                            active: root.add-panel-tab-open;
+                            clicked => {
+                                if root.add-panel-tab-open {
+                                    root.close-all-popovers();
+                                } else {
+                                    root.close-all-popovers();
+                                    root.add-panel-tab-open = true;
+                                }
+                            }
+                            PlusGlyph { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; box: 12px; arm: 8px; ink: Theme.text-3; }
+                        }
                     }
                 }
             }

@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Aeon — NOEMA Study Nº 01</title>
+<meta name="description" content="Aeon, a chrome armillary in six rings. Study Nº 01 by NOEMA." />
+<meta name="theme-color" content="#0B0A09" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230B0A09'/%3E%3Cg fill='none' stroke='%23E9E2D6' stroke-width='1.4'%3E%3Cellipse cx='16' cy='16' rx='11' ry='4.4'/%3E%3Cellipse cx='16' cy='16' rx='4.4' ry='11'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='2' fill='%23FF4A1C'/%3E%3C/svg%3E" />
+
+<!-- social -->
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="NOEMA" />
+<meta property="og:title" content="Aeon — NOEMA Study Nº 01" />
+<meta property="og:description" content="A chrome armillary in six rings, turned by hand in Lisbon. Study Nº 01 by NOEMA." />
+<meta property="og:image" content="aeon-og.jpg" />
+<meta property="og:image:type" content="image/jpeg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Aeon — a chrome armillary on a warm black field, with the NOEMA wordmark." />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="Aeon — NOEMA Study Nº 01" />
+<meta name="twitter:description" content="A chrome armillary in six rings, turned by hand in Lisbon." />
+<meta name="twitter:image" content="aeon-og.jpg" />
+
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+<link rel="dns-prefetch" href="https://cdn.jsdelivr.net" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+<style>
+/* ============================================================
+   TOKENS
+   ============================================================ */
+:root{
+  --ink:#0B0A09;
+  --ink-soft:#12100E;
+  --bone:#E9E2D6;
+  --bone-dim:rgba(233,226,214,.52);
+  --bone-faint:rgba(233,226,214,.30);
+  --line:rgba(233,226,214,.13);
+  --line-soft:rgba(233,226,214,.07);
+  --accent:#FF4A1C;
+  --pad:clamp(18px,3.4vw,52px);
+  --ease:cubic-bezier(.22,1,.36,1);
+  --ease-io:cubic-bezier(.76,0,.24,1);
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{
+  -webkit-text-size-adjust:100%;
+  scroll-behavior:auto;
+  overflow-x:clip;
+}
+body{
+  background:var(--ink);
+  color:var(--bone);
+  font-family:"Instrument Sans",system-ui,sans-serif;
+  font-weight:400;
+  font-size:16px;
+  line-height:1.5;
+  letter-spacing:-.005em;
+  -webkit-font-smoothing:antialiased;
+  -moz-osx-font-smoothing:grayscale;
+  overflow-x:clip;
+}
+body.is-loading{overflow:hidden;height:100vh}
+img,canvas{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+::selection{background:var(--accent);color:#0B0A09}
+
+/* keyboard focus — visible on warm black */
+:where(a,button,[tabindex]):focus-visible{
+  outline:2px solid var(--accent);
+  outline-offset:5px;
+  border-radius:2px;
+}
+.skip{
+  position:fixed;left:var(--pad);top:14px;z-index:400;
+  transform:translateY(-200%);
+  background:var(--bone);color:var(--ink);
+  font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;
+  padding:11px 16px;border-radius:2px;
+  transition:transform .3s var(--ease);
+}
+.skip:focus{transform:none}
+/* programmatic scroll targets get focus, not a page-sized ring */
+main:focus,[tabindex="-1"]:focus{outline:none}
+.sr-only{
+  position:absolute;width:1px;height:1px;padding:0;margin:-1px;
+  overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;
+}
+
+/* ============================================================
+   TYPE PRIMITIVES
+   ============================================================ */
+.serif{font-family:"Instrument Serif",Georgia,serif;font-weight:400;letter-spacing:-.02em}
+.mono{
+  font-family:"IBM Plex Mono",ui-monospace,monospace;
+  font-size:clamp(9.5px,.78vw,11.5px);
+  letter-spacing:.16em;
+  text-transform:uppercase;
+  font-weight:400;
+  color:var(--bone-dim);
+  font-variant-numeric:tabular-nums;
+}
+.tag{font-family:"IBM Plex Mono",monospace;font-size:clamp(9.5px,.78vw,11.5px);letter-spacing:.18em;text-transform:uppercase;color:var(--bone-dim)}
+.idx{font-family:"IBM Plex Mono",monospace;font-size:clamp(9.5px,.78vw,11.5px);letter-spacing:.1em;color:var(--accent)}
+
+/* ============================================================
+   FIXED LAYERS
+   ============================================================ */
+#gl{
+  position:fixed;inset:0;
+  width:100%;height:100%;
+  z-index:1;
+  pointer-events:none;
+  opacity:0;
+  transition:opacity 1.6s var(--ease) .15s;
+}
+body.ready #gl{opacity:1}
+
+.veil{
+  position:fixed;inset:0;z-index:2;pointer-events:none;
+  background:
+    radial-gradient(120% 90% at 62% 38%, rgba(255,74,28,.045) 0%, rgba(11,10,9,0) 45%),
+    radial-gradient(110% 100% at 50% 46%, rgba(11,10,9,0) 34%, rgba(11,10,9,.62) 100%);
+}
+.grain{
+  position:fixed;inset:0;z-index:3;pointer-events:none;
+  opacity:.42;
+  mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E");
+  background-size:220px 220px;
+}
+.scanline{
+  position:fixed;inset:0;z-index:3;pointer-events:none;opacity:.35;
+  background:linear-gradient(to bottom, rgba(255,255,255,.02) 0 1px, transparent 1px 3px);
+  background-size:100% 3px;
+  mix-blend-mode:soft-light;
+}
+
+/* ============================================================
+   LOADER
+   ============================================================ */
+.loader{
+  position:fixed;inset:0;z-index:300;
+  background:var(--ink);
+  display:grid;place-items:center;
+  transition:transform 1.15s var(--ease-io), opacity .6s linear .55s;
+  will-change:transform;
+}
+.loader.done{transform:translateY(-101%);opacity:0;pointer-events:none}
+.loader-inner{
+  width:min(78vw,540px);
+  display:flex;flex-direction:column;align-items:center;gap:26px;
+}
+.l-mark{
+  font-family:"Instrument Serif",serif;
+  font-size:clamp(2.2rem,5.4vw,3.6rem);
+  letter-spacing:-.02em;
+  display:flex;align-items:flex-start;gap:2px;
+}
+.l-mark sup{font-size:.34em;color:var(--accent);margin-top:.16em;font-family:"IBM Plex Mono",monospace}
+.l-line{width:100%;height:1px;background:var(--line);position:relative;overflow:hidden}
+.l-line span{position:absolute;inset:0;background:var(--bone);transform:scaleX(0);transform-origin:left;transition:transform .35s linear}
+.l-num{
+  font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.3em;color:var(--bone-faint);
+  align-self:flex-end;
+}
+
+/* ============================================================
+   HEADER / RAIL / CURSOR
+   ============================================================ */
+.topbar{
+  position:fixed;top:0;left:0;right:0;z-index:50;
+  display:flex;align-items:center;justify-content:space-between;
+  padding:clamp(16px,2.1vw,26px) var(--pad);
+  transition:transform .8s var(--ease), opacity .5s var(--ease);
+  will-change:transform;
+}
+.topbar::before{
+  content:"";position:absolute;left:0;right:0;top:-1px;height:132px;
+  background:linear-gradient(to bottom,var(--ink) 0%,rgba(11,10,9,.94) 42%,rgba(11,10,9,0) 100%);
+  z-index:-1;pointer-events:none;
+}
+.topbar.hide{transform:translateY(-118%);opacity:0}
+.mark{
+  font-family:"Instrument Serif",serif;font-size:clamp(1.05rem,1.5vw,1.35rem);
+  letter-spacing:.01em;display:inline-flex;align-items:flex-start;gap:1px;
+}
+.mark sup{font-size:.42em;font-family:"IBM Plex Mono",monospace;margin-top:.2em}
+.nav{display:flex;align-items:center;gap:clamp(14px,2.2vw,34px)}
+.nav a{
+  font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.17em;text-transform:uppercase;
+  color:rgba(233,226,214,.78);position:relative;padding-bottom:3px;
+  transition:color .4s var(--ease);
+}
+.nav a::after{
+  content:"";position:absolute;left:0;bottom:0;width:100%;height:1px;background:currentColor;
+  transform:scaleX(0);transform-origin:left;transition:transform .55s var(--ease);
+}
+.nav a:hover{color:var(--bone)}
+.nav a:hover::after{transform:scaleX(1)}
+.nav-cta{color:var(--bone)}
+.nav-cta span{color:var(--accent)}
+@media (max-width:720px){ .nav a:not(.nav-cta){display:none} }
+
+.rail{
+  position:fixed;right:calc(var(--pad) * .56);top:50%;transform:translateY(-50%);
+  z-index:45;display:flex;flex-direction:column;align-items:center;gap:12px;
+  mix-blend-mode:difference;pointer-events:none;
+}
+.rail-num{font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.14em;color:rgba(233,226,214,.6)}
+.rail-track{width:1px;height:clamp(70px,12vh,130px);background:rgba(233,226,214,.18);position:relative;overflow:hidden}
+.rail-fill{position:absolute;inset:0;background:var(--bone);transform-origin:top;transform:scaleY(0)}
+@media (max-width:860px){ .rail{display:none} }
+
+.cursor{position:fixed;top:0;left:0;z-index:200;pointer-events:none;opacity:0;transition:opacity .35s}
+html.has-cursor .cursor{opacity:1}
+html.has-cursor,html.has-cursor a,html.has-cursor button{cursor:none}
+.cur-ring,.cur-dot{position:absolute;border-radius:50%;will-change:transform}
+.cur-ring{width:38px;height:38px;margin:-19px 0 0 -19px;border:1px solid rgba(233,226,214,.5);transition:width .35s var(--ease),height .35s var(--ease),margin .35s var(--ease),border-color .35s,background .35s}
+.cur-dot{width:5px;height:5px;margin:-2.5px 0 0 -2.5px;background:var(--accent)}
+html.cur-hot .cur-ring{width:74px;height:74px;margin:-37px 0 0 -37px;border-color:rgba(233,226,214,.85);background:rgba(233,226,214,.06)}
+
+/* ============================================================
+   LAYOUT
+   ============================================================ */
+main{position:relative;z-index:4}
+section{position:relative}
+
+/* ---------- HERO ---------- */
+.hero{
+  min-height:100svh;
+  padding:calc(var(--pad) + 74px) var(--pad) var(--pad);
+  display:flex;flex-direction:column;justify-content:flex-end;
+  gap:clamp(20px,3.4vh,42px);
+}
+.hero-eyebrow{
+  position:absolute;top:calc(var(--pad) + 62px);left:var(--pad);
+  display:flex;align-items:center;gap:14px;
+}
+.hero-eyebrow .dot{width:5px;height:5px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+.hero-side{
+  position:absolute;top:calc(var(--pad) + 60px);right:var(--pad);
+  text-align:right;max-width:24ch;
+}
+.hero-side p{
+  font-family:"Instrument Serif",serif;font-style:italic;
+  font-size:clamp(.95rem,1.25vw,1.15rem);
+  line-height:1.35;color:rgba(233,226,214,.82);
+}
+.hero-side-note{display:block;margin-top:10px;font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.16em;color:var(--bone-faint);text-transform:uppercase}
+
+.hero-title{
+  font-family:"Instrument Serif",serif;font-weight:400;
+  font-size:clamp(5.2rem,17.6vw,17rem);
+  line-height:.76;
+  letter-spacing:-.045em;
+  margin-left:-.045em;
+  position:relative;
+  z-index:2;
+}
+.mask{display:block;overflow:hidden;padding-bottom:.06em}
+.m-in{display:block;transform:translateY(108%);will-change:transform}
+
+.hero-sub{
+  font-family:"Instrument Serif",serif;font-style:italic;
+  font-size:clamp(1.05rem,2.15vw,1.7rem);
+  line-height:1.3;color:rgba(233,226,214,.72);
+  max-width:30ch;margin-top:-.2em;
+}
+.hero-meta{
+  display:grid;grid-template-columns:1.5fr 1fr .9fr .8fr;gap:clamp(14px,2vw,32px);
+  border-top:1px solid var(--line);
+  padding-top:14px;
+}
+.hero-meta > div{display:flex;flex-direction:column;gap:6px}
+.hero-meta .k{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--bone-faint)}
+.hero-meta .v{font-size:clamp(11.5px,.95vw,13px);color:rgba(233,226,214,.78);line-height:1.4}
+.scroll-cue{align-items:flex-end!important}
+.scroll-cue .line{width:1px;height:34px;background:var(--line);position:relative;overflow:hidden}
+.scroll-cue .line i{position:absolute;top:-50%;left:0;width:1px;height:50%;background:var(--accent);animation:cue 2.4s var(--ease-io) infinite}
+@keyframes cue{0%{transform:translateY(0)}70%,100%{transform:translateY(300%)}}
+@media (max-width:860px){
+  .hero-side{display:none}
+  .hero-meta{grid-template-columns:1fr 1fr;row-gap:18px}
+  .hero-meta .scroll-cue{display:none}
+}
+
+/* ---------- SECTION HEAD ---------- */
+.s-head{
+  display:flex;align-items:center;gap:18px;
+  padding-bottom:clamp(28px,4vh,54px);
+}
+.s-head .rule{flex:1;height:1px;background:var(--line)}
+.s-head .idx,.s-head .tag{white-space:nowrap}
+
+/* ---------- 01 THE FORM ---------- */
+.form{padding:clamp(80px,15vh,180px) var(--pad) clamp(70px,12vh,150px)}
+.form-grid{
+  display:grid;grid-template-columns:repeat(12,1fr);
+  gap:clamp(20px,2.4vw,40px);
+  align-items:start;
+}
+.form-lead{
+  grid-column:1/span 6;
+  font-family:"Instrument Serif",serif;
+  font-size:clamp(1.9rem,4.4vw,4rem);
+  line-height:1.04;letter-spacing:-.028em;
+  max-width:17ch;
+}
+.form-lead em{font-style:italic;color:rgba(233,226,214,.62)}
+.form-body{
+  grid-column:1/span 4;
+  font-size:clamp(13.5px,1.06vw,15.5px);
+  line-height:1.68;color:rgba(233,226,214,.66);
+  margin-top:clamp(24px,3vw,44px);
+  max-width:44ch;
+  padding-top:clamp(16px,2vw,26px);
+  border-top:1px solid var(--line-soft);
+}
+.form-foot{
+  grid-column:1/span 12;display:flex;justify-content:space-between;align-items:baseline;
+  margin-top:clamp(60px,10vh,130px);padding-top:16px;border-top:1px solid var(--line-soft);
+}
+.form-fig{display:flex;gap:clamp(16px,3vw,54px);flex-wrap:wrap}
+.form-fig div{display:flex;flex-direction:column;gap:4px}
+.form-fig dt{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--bone-faint)}
+.form-fig dd{font-family:"Instrument Serif",serif;font-size:clamp(1.1rem,1.5vw,1.4rem);color:rgba(233,226,214,.9)}
+@media (max-width:860px){
+  .form-lead{grid-column:1/-1;max-width:14ch}
+  .form-body{grid-column:1/-1;margin-top:28px}
+  .form-foot{flex-direction:column;gap:26px;align-items:flex-start}
+}
+
+/* ---------- 02 EDITIONS (pinned) ---------- */
+.editions{height:320vh;position:relative}
+.ed-pin{
+  position:sticky;top:0;height:100svh;overflow:hidden;
+  display:flex;flex-direction:column;
+  padding:calc(var(--pad) + 46px) var(--pad) var(--pad);
+}
+.ed-pin::before{
+  content:"";position:absolute;inset:0 52% 0 0;z-index:1;pointer-events:none;
+  background:linear-gradient(90deg,var(--ink) 0%,rgba(11,10,9,.92) 42%,rgba(11,10,9,0) 100%);
+}
+.ed-top{position:relative;z-index:3;display:flex;justify-content:space-between;align-items:baseline;gap:20px}
+.ed-stage{position:relative;z-index:3;flex:1}
+.ed{
+  position:absolute;left:0;top:0;bottom:0;
+  width:min(46ch,36vw);
+  display:flex;flex-direction:column;justify-content:center;
+  gap:clamp(12px,1.6vh,20px);
+}
+.ed-num{
+  font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.24em;
+  color:var(--accent);display:flex;align-items:center;gap:12px;
+}
+.ed-num::after{content:"";width:clamp(28px,4vw,62px);height:1px;background:var(--accent);opacity:.5}
+.ed h3{
+  font-family:"Instrument Serif",serif;font-weight:400;
+  font-size:clamp(2.6rem,5.6vw,5.2rem);line-height:.92;letter-spacing:-.035em;
+}
+.ed h3 span{display:block;font-size:.28em;letter-spacing:.22em;text-transform:uppercase;font-family:"IBM Plex Mono",monospace;color:var(--bone-faint);margin-top:.9em}
+.ed p{font-size:clamp(13px,1.02vw,15px);line-height:1.66;color:rgba(233,226,214,.6);max-width:36ch}
+.ed-spec{display:flex;gap:clamp(18px,2.6vw,40px);padding-top:14px;border-top:1px solid var(--line);margin-top:4px}
+.ed-spec div{display:flex;flex-direction:column;gap:3px}
+.ed-spec dt{font-family:"IBM Plex Mono",monospace;font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--bone-faint)}
+.ed-spec dd{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.06em;color:rgba(233,226,214,.86);text-transform:none}
+.ed-count{
+  position:absolute;right:var(--pad);bottom:calc(var(--pad) + 24px);z-index:3;
+  font-family:"Instrument Serif",serif;font-size:clamp(3.4rem,7vw,6.4rem);
+  line-height:.8;color:rgba(233,226,214,.14);letter-spacing:-.03em;
+  font-variant-numeric:tabular-nums;text-align:right;min-width:2ch;
+}
+.ed-progress{
+  position:relative;z-index:3;height:1px;background:var(--line);margin-top:clamp(12px,2vh,22px);
+}
+.ed-progress i{position:absolute;inset:0;background:var(--bone);transform-origin:left;transform:scaleX(0)}
+@media (max-width:860px){
+  .editions{height:300vh}
+  .ed-pin::before{inset:0;background:linear-gradient(180deg,rgba(11,10,9,0) 12%,rgba(11,10,9,.90) 40%,rgba(11,10,9,.985) 62%,var(--ink) 88%)}
+  .ed{top:auto;bottom:13vh;left:0;right:0;width:auto;justify-content:flex-end}
+  .ed h3 span{margin-top:.6em}
+  .ed-count{display:none}
+}
+
+/* ---------- 03 MANIFESTO ---------- */
+.manifesto{
+  padding:clamp(100px,22vh,260px) var(--pad);
+  position:relative;
+}
+.manifesto::before{
+  content:"";position:absolute;inset:0 40% 0 0;z-index:-1;pointer-events:none;
+  background:linear-gradient(90deg,rgba(11,10,9,.95),rgba(11,10,9,0));
+}
+.mani-inner{max-width:min(1120px,92vw)}
+.mani-label{margin-bottom:clamp(22px,4vh,46px)}
+.mani-text{
+  font-family:"Instrument Serif",serif;font-weight:400;
+  font-size:clamp(1.75rem,4.55vw,4.15rem);
+  line-height:1.06;letter-spacing:-.028em;
+  color:rgba(233,226,214,.94);
+  max-width:22ch;
+}
+.mani-text em{font-style:italic;color:rgba(233,226,214,.5)}
+.mani-sig{
+  margin-top:clamp(34px,6vh,70px);
+  display:flex;align-items:center;gap:16px;
+  font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--bone-faint);
+}
+.mani-sig .l{width:clamp(30px,6vw,90px);height:1px;background:var(--line)}
+
+/* ---------- 04 SPEC ---------- */
+.spec{padding:clamp(70px,12vh,150px) var(--pad) clamp(90px,16vh,200px)}
+.spec-body{display:grid;grid-template-columns:repeat(12,1fr);gap:clamp(20px,2.4vw,40px);align-items:start}
+.spec-title{
+  grid-column:1/span 5;
+  font-family:"Instrument Serif",serif;font-weight:400;
+  font-size:clamp(2rem,3.9vw,3.5rem);line-height:1.02;letter-spacing:-.03em;
+  position:sticky;top:calc(var(--pad) + 60px);
+}
+.spec-list{grid-column:7/span 6}
+.spec-row{
+  display:grid;grid-template-columns:1fr 1.35fr;gap:20px;
+  padding:clamp(14px,1.8vh,20px) 0;
+  border-top:1px solid var(--line-soft);
+  transition:padding-left .5s var(--ease),border-color .5s var(--ease),color .5s var(--ease);
+}
+.spec-row:last-child{border-bottom:1px solid var(--line-soft)}
+.spec-row dt{
+  font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.2em;text-transform:uppercase;color:var(--bone-faint);
+  transition:color .5s var(--ease);
+}
+.spec-row dd{font-size:clamp(13px,1.02vw,15px);color:rgba(233,226,214,.86)}
+.spec-row:hover{padding-left:10px;border-color:var(--line)}
+.spec-row:hover dt{color:var(--accent)}
+@media (max-width:860px){
+  .spec-title{grid-column:1/-1;position:static;margin-bottom:34px}
+  .spec-list{grid-column:1/-1}
+}
+
+/* ---------- FOOTER ---------- */
+.footer{padding:clamp(60px,9vh,110px) var(--pad) 0;border-top:1px solid var(--line)}
+.foot-top{
+  display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:clamp(24px,4vw,60px);
+  padding-bottom:clamp(50px,9vh,110px);
+}
+.foot-cta{display:flex;flex-direction:column;gap:14px}
+.foot-mail{
+  font-family:"Instrument Serif",serif;font-size:clamp(1.5rem,3.2vw,2.6rem);
+  letter-spacing:-.02em;position:relative;display:inline-block;width:fit-content;
+}
+.foot-mail::after{content:"";position:absolute;left:0;bottom:-2px;width:100%;height:1px;background:currentColor;transform:scaleX(0);transform-origin:right;transition:transform .7s var(--ease)}
+.foot-mail:hover::after{transform:scaleX(1);transform-origin:left}
+.foot-col{display:flex;flex-direction:column;gap:10px}
+.foot-col .k{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--bone-faint);margin-bottom:4px}
+.foot-col a,.foot-col span{font-size:13px;color:rgba(233,226,214,.72);transition:color .4s var(--ease)}
+.foot-col a:hover{color:var(--bone)}
+.foot-mark{
+  display:block;overflow:hidden;
+  font-family:"Instrument Serif",serif;
+  font-size:clamp(3.6rem,20.4vw,20rem);
+  line-height:.74;letter-spacing:-.045em;text-align:center;
+  margin-bottom:-.08em;
+  color:rgba(233,226,214,.95);
+}
+.foot-mark span{display:inline-block}
+.foot-base{
+  display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap;
+  border-top:1px solid var(--line-soft);
+  padding:18px 0 22px;
+}
+.foot-base span{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--bone-faint)}
+@media (max-width:860px){ .foot-top{grid-template-columns:1fr 1fr} .foot-cta{grid-column:1/-1} }
+
+/* ============================================================
+   SPLIT TEXT
+   ============================================================ */
+.w{display:inline-block;overflow:hidden;vertical-align:top;padding-bottom:.16em;margin-bottom:-.16em}
+.wi{display:inline-block;transform:translateY(115%);will-change:transform}
+
+/* reduced motion */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  .m-in{transform:none}
+  .wi{transform:none}
+  html{scroll-behavior:auto}
+  .cursor{display:none}
+  .scroll-cue .line i{display:none}
+
+  /* no 320vh of scroll for a pin that no longer moves — editions become a stack */
+  .editions{height:auto}
+  .ed-pin{position:relative;height:auto;display:block;padding:clamp(70px,11vh,130px) var(--pad)}
+  .ed-pin::before{inset:0;background:none}
+  .ed-top{margin-bottom:clamp(30px,6vh,60px)}
+  .ed-stage{display:flex;flex-direction:column;gap:clamp(38px,7vh,80px)}
+  .ed{position:relative;inset:auto;width:min(54ch,100%);opacity:1;visibility:visible;transform:none}
+  .ed-progress,.ed-count{display:none}
+}
+.no-gl #gl{display:none}
+</style>
+<noscript>
+  <style>
+    .loader,#gl,.veil,.grain,.scanline,.rail,.cursor{display:none!important}
+    body.is-loading{overflow:auto;height:auto}
+  </style>
+</noscript>
+</head>
+<body class="is-loading">
+
+<a class="skip" href="#main">Skip to content</a>
+
+<!-- ============ LOADER ============ -->
+<div class="loader" id="loader" aria-hidden="true">
+  <div class="loader-inner">
+    <div class="l-mark">NOEMA<sup>°</sup></div>
+    <div class="l-line"><span id="lBar"></span></div>
+    <div class="l-num" id="lNum">00</div>
+  </div>
+</div>
+
+<!-- ============ WEBGL LAYER ============ -->
+<canvas id="gl" aria-hidden="true"></canvas>
+<div class="veil" aria-hidden="true"></div>
+<div class="scanline" aria-hidden="true"></div>
+<div class="grain" aria-hidden="true"></div>
+
+<!-- ============ HEADER ============ -->
+<header class="topbar">
+  <a href="#hero" class="mark" data-hover>NOEMA<sup>°</sup></a>
+  <nav class="nav" aria-label="Primary">
+    <a href="#form" data-hover>Study</a>
+    <a href="#editions" data-hover>Editions</a>
+    <a href="#spec" data-hover>Specification</a>
+    <a href="#footer" class="nav-cta" data-hover>Enquire <span>↗</span></a>
+  </nav>
+</header>
+
+<div class="rail" aria-hidden="true">
+  <span class="rail-num" id="railNum">01</span>
+  <span class="rail-track"><i class="rail-fill" id="railFill"></i></span>
+</div>
+
+<div class="cursor" aria-hidden="true">
+  <div class="cur-ring"></div>
+  <div class="cur-dot"></div>
+</div>
+
+<main id="main" tabindex="-1">
+
+  <!-- ============ HERO ============ -->
+  <section class="hero" id="hero">
+    <div class="hero-eyebrow">
+      <span class="dot"></span>
+      <span class="tag">Study Nº 01</span>
+      <span class="tag" style="color:var(--bone-faint)">— Winter 2026</span>
+    </div>
+
+    <div class="hero-side">
+      <p>Six rings of polished chrome,<br>turned by hand in Lisbon.</p>
+      <span class="hero-side-note">Object no. 004</span>
+    </div>
+
+    <h1 class="hero-title"><span class="mask"><span class="m-in">Aeon</span></span></h1>
+    <p class="hero-sub">A chrome armillary built to hold light, not time.</p>
+
+    <div class="hero-meta">
+      <div><span class="k">Medium</span><span class="v">Polished chrome &amp; hand‑turned brass</span></div>
+      <div><span class="k">Dimensions</span><span class="v">420 × 420 × 420 mm</span></div>
+      <div><span class="k">Edition</span><span class="v">1 of 9 + 2 AP</span></div>
+      <div class="scroll-cue"><span class="k">Scroll</span><span class="line"><i></i></span></div>
+    </div>
+  </section>
+
+  <!-- ============ 01 — THE FORM ============ -->
+  <section class="form" id="form">
+    <div class="s-head">
+      <span class="idx">01</span>
+      <span class="rule"></span>
+      <span class="tag">The Form</span>
+    </div>
+
+    <div class="form-grid">
+      <h2 class="form-lead" data-words>Nine hundred hours of turning, polishing, and <em>refusing</em>.</h2>
+      <p class="form-body" data-words>
+        Aeon is six concentric rings cut from a single billet, then turned until the surface stops holding fingerprints and starts holding the room. Nothing is plated. Nothing is painted. What you see is the metal — and everything standing in front of it.
+      </p>
+      <div class="form-foot">
+        <dl class="form-fig">
+          <div><dt>Rings</dt><dd>Six</dd></div>
+          <div><dt>Core</dt><dd>Brass</dd></div>
+          <div><dt>Finish</dt><dd>Nine stages</dd></div>
+          <div><dt>Tolerance</dt><dd>0.02 mm</dd></div>
+        </dl>
+        <span class="mono">Keep scrolling to assemble</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 02 — EDITIONS ============ -->
+  <section class="editions" id="editions">
+    <div class="ed-pin">
+      <div class="ed-top">
+        <span class="tag"><span class="idx">02</span>&nbsp;&nbsp;Three Editions</span>
+      </div>
+
+      <div class="ed-stage">
+        <article class="ed" data-ed="0">
+          <span class="ed-num">I</span>
+          <h3>Obsidian<span>Patinated chrome</span></h3>
+          <p>Blackened until it reflects almost nothing and holds a single line of light. Made for rooms that are already full.</p>
+          <dl class="ed-spec">
+            <div><dt>Lead time</dt><dd>12 weeks</dd></div>
+            <div><dt>Units</dt><dd>3</dd></div>
+            <div><dt>Finish</dt><dd>Roughness 0.22</dd></div>
+          </dl>
+        </article>
+
+        <article class="ed" data-ed="1">
+          <span class="ed-num">II</span>
+          <h3>Bone<span>Satin palladium</span></h3>
+          <p>The original finish, and the one that forgives a room. Warm silver that catches daylight the way paper does.</p>
+          <dl class="ed-spec">
+            <div><dt>Lead time</dt><dd>9 weeks</dd></div>
+            <div><dt>Units</dt><dd>4</dd></div>
+            <div><dt>Finish</dt><dd>Roughness 0.14</dd></div>
+          </dl>
+        </article>
+
+        <article class="ed" data-ed="2">
+          <span class="ed-num">III</span>
+          <h3>Vermilion<span>Copper chrome</span></h3>
+          <p>Copper-rich chrome, made once a year in the hour before sunset. It will darken with you, slowly, over a decade.</p>
+          <dl class="ed-spec">
+            <div><dt>Lead time</dt><dd>16 weeks</dd></div>
+            <div><dt>Units</dt><dd>2</dd></div>
+            <div><dt>Finish</dt><dd>Roughness 0.18</dd></div>
+          </dl>
+        </article>
+      </div>
+
+      <div class="ed-count" id="edCount">01</div>
+      <div class="ed-progress"><i id="edBar"></i></div>
+    </div>
+  </section>
+
+  <!-- ============ 03 — MANIFESTO ============ -->
+  <section class="manifesto" id="manifesto">
+    <div class="mani-inner">
+      <p class="mani-label tag"><span class="idx">03</span>&nbsp;&nbsp;Position</p>
+      <p class="mani-text" data-words>
+        We do not make objects that shout. Aeon is quiet, heavy, and slow to understand — the kind of thing you walk past for a month and then <em>cannot stop looking at</em>.
+      </p>
+      <div class="mani-sig">
+        <span class="l"></span>
+        <span>NOEMA Atelier — Lisbon &amp; Kochi</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 04 — SPECIFICATION ============ -->
+  <section class="spec" id="spec">
+    <div class="s-head">
+      <span class="idx">04</span>
+      <span class="rule"></span>
+      <span class="tag">Specification</span>
+    </div>
+
+    <div class="spec-body">
+      <h2 class="spec-title" data-words>Six rings.<br>One centre.</h2>
+      <dl class="spec-list">
+        <div class="spec-row"><dt>Form</dt><dd>Six concentric rings, one core</dd></div>
+        <div class="spec-row"><dt>Material</dt><dd>Brass core, electro-formed chrome</dd></div>
+        <div class="spec-row"><dt>Dimensions</dt><dd>420 × 420 × 420 mm</dd></div>
+        <div class="spec-row"><dt>Weight</dt><dd>6.4 kg</dd></div>
+        <div class="spec-row"><dt>Finish</dt><dd>Hand-polished, nine stages</dd></div>
+        <div class="spec-row"><dt>Edition</dt><dd>9 + 2 artist proofs</dd></div>
+        <div class="spec-row"><dt>Year</dt><dd>2026</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <!-- ============ FOOTER ============ -->
+  <footer class="footer" id="footer">
+    <div class="foot-top">
+      <div class="foot-cta">
+        <span class="tag">Enquiries</span>
+        <a href="mailto:studio@noema.objects" class="foot-mail" data-hover>studio@noema.objects</a>
+      </div>
+      <div class="foot-col">
+        <span class="k">Studio</span>
+        <span>Rua da Boavista 84, Lisbon</span>
+        <span>Museum Road, Kochi</span>
+      </div>
+      <div class="foot-col">
+        <span class="k">Elsewhere</span>
+        <a href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" data-hover>Instagram ↗</a>
+        <a href="https://www.are.na/" target="_blank" rel="noopener noreferrer" data-hover>Archive ↗</a>
+        <a href="mailto:studio@noema.objects?subject=Press%20kit%20%E2%80%94%20Aeon" data-hover>Press kit ↗</a>
+      </div>
+    </div>
+
+    <div class="foot-mark" aria-hidden="true"><span>NOEMA</span></div>
+
+    <div class="foot-base">
+      <span>© 2026 NOEMA — All wrongs reserved</span>
+      <span>Study Nº 01 · Aeon</span>
+      <span>Built by hand</span>
+    </div>
+  </footer>
+
+</main>
+
+<!-- failsafe: a dead CDN must never leave the page trapped behind the loader -->
+<script>
+  setTimeout(function(){
+    var b = document.body;
+    if (!b.classList.contains("is-loading")) return;
+    b.classList.remove("is-loading");
+    b.classList.add("ready", "no-gl");
+    var l = document.getElementById("loader");
+    if (l) l.classList.add("done");
+  }, 6000);
+</script>
+
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/ScrollTrigger.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lenis@1.1.13/dist/lenis.min.js"></script>
+
+<script type="module">
+/* =========================================================================
+   AEON — NOEMA study 01
+   Scroll choreography + procedural chrome armillary
+   ========================================================================= */
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+
+const RM   = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const TOUCH= matchMedia("(pointer: coarse)").matches;
+const FINE = matchMedia("(pointer: fine)").matches;
+const clamp= (v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp = (a,b,t)=>a+(b-a)*t;
+const smooth= t=>t*t*(3-2*t);
+
+gsap.registerPlugin(ScrollTrigger);
+
+/* ---------------------------------------------------------------- state */
+const K = {
+  formIn: 0.10, formSet: 0.20, edIn: 0.32, edMid: 0.48,
+  edOut: 0.62, manIn: 0.72, manOut: 0.86, specIn: 0.92
+};
+let AR = innerWidth/innerHeight;
+let scrollMax = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+
+/* ---------------------------------------------------------------- scroll */
+let lenis = null;
+if (!RM) {
+  lenis = new Lenis({
+    duration: 1.15,
+    easing: t => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+    smoothWheel: true,
+    touchMultiplier: 1.4
+  });
+  lenis.on("scroll", ScrollTrigger.update);
+  gsap.ticker.add(t => lenis.raf(t * 1000));
+  gsap.ticker.lagSmoothing(0);
+}
+
+/* ---------------------------------------------------------------- split */
+function splitWords(el){
+  const out = [];
+  const walk = (node) => {
+    if (node.nodeType === 3){
+      const parent = node.parentNode;
+      const parts = node.textContent.split(/(\s+)/);
+      parts.forEach(part => {
+        if (!part) return;
+        if (/^\s+$/.test(part)){
+          parent.insertBefore(document.createTextNode(" "), node);
+          return;
+        }
+        const w = document.createElement("span");
+        w.className = "w";
+        const i = document.createElement("span");
+        i.className = "wi";
+        i.textContent = part;
+        w.appendChild(i);
+        parent.insertBefore(w, node);
+        out.push(i);
+      });
+      parent.removeChild(node);
+    } else if (node.nodeType === 1 && node.tagName !== "BR"){
+      [...node.childNodes].forEach(walk);
+    }
+  };
+  walk(el);
+  return out;
+}
+
+if (!RM){
+  document.querySelectorAll("[data-words]").forEach(el => {
+    const inns = splitWords(el);
+    gsap.fromTo(inns, { yPercent: 115, y: 0 }, {
+      yPercent: 0,
+      y: 0,
+      duration: 1.05,
+      ease: "expo.out",
+      stagger: 0.028,
+      scrollTrigger: { trigger: el, start: "top 84%", once: true },
+      /* release the compositor layers as soon as the line has landed */
+      onComplete: () => inns.forEach(n => { n.style.willChange = "auto"; })
+    });
+  });
+} else {
+  document.querySelectorAll(".wi").forEach(n => n.style.transform = "none");
+}
+
+/* ---------------------------------------------------------------- hero intro */
+function heroIntro(){
+  const tl = gsap.timeline({ defaults: { ease: "expo.out" } });
+  tl.fromTo(".m-in", { yPercent: 108, y: 0 }, { yPercent: 0, y: 0, duration: 1.5 }, 0)
+    .from(".hero-eyebrow", { y: 14, autoAlpha: 0, duration: 1.1 }, .15)
+    .from(".hero-side",    { y: 14, autoAlpha: 0, duration: 1.1 }, .25)
+    .from(".hero-sub",     { y: 26, autoAlpha: 0, duration: 1.2 }, .55)
+    .from(".hero-meta > div", { y: 20, autoAlpha: 0, duration: 1, stagger: .07 }, .7)
+    .from(".topbar",       { y: -20, autoAlpha: 0, duration: 1.1 }, .05);
+  tl.eventCallback("onComplete", () => {
+    document.querySelectorAll(".m-in").forEach(n => { n.style.willChange = "auto"; });
+  });
+}
+
+/* ---------------------------------------------------------------- editions timeline */
+const edPanels = gsap.utils.toArray(".ed");
+const edCount  = document.getElementById("edCount");
+const edBar    = document.getElementById("edBar");
+
+if (!RM){
+  gsap.set(edPanels.slice(1), { autoAlpha: 0, yPercent: 14 });
+
+  const edTl = gsap.timeline({
+    scrollTrigger: {
+      trigger: "#editions",
+      start: "top top",
+      end: "bottom bottom",
+      scrub: 1,
+      onUpdate: self => {
+        const i = clamp(Math.floor(self.progress * 3) + 1, 1, 3);
+        edCount.textContent = "0" + i;
+      }
+    }
+  });
+  edTl.to(edPanels[0], { autoAlpha: 0, yPercent: -14, duration: .16, ease: "power2.inOut" }, .30)
+      .to(edPanels[1], { autoAlpha: 1, yPercent: 0, duration: .16, ease: "power2.inOut" }, .34)
+      .to(edPanels[1], { autoAlpha: 0, yPercent: -14, duration: .16, ease: "power2.inOut" }, .64)
+      .to(edPanels[2], { autoAlpha: 1, yPercent: 0, duration: .16, ease: "power2.inOut" }, .68)
+      .to(".ed-top, .ed-stage, .ed-count, .ed-progress", { autoAlpha: 0, duration: .07, ease: "none" }, .93)
+      .fromTo(edBar, { scaleX: 0 }, { scaleX: 1, duration: 1, ease: "none" }, 0);
+}
+
+/* ---------------------------------------------------------------- footer mark */
+if (!RM){
+  gsap.fromTo(".foot-mark span",
+    { yPercent: 18 },
+    { yPercent: 0, ease: "none",
+      scrollTrigger: { trigger: ".footer", start: "top bottom", end: "bottom bottom", scrub: true } });
+}
+
+/* ---------------------------------------------------------------- measurements */
+const formEl = document.getElementById("form");
+const edEl   = document.getElementById("editions");
+const manEl  = document.getElementById("manifesto");
+
+function buildKeys(){
+  if (!document.body.classList.contains("is-loading")){
+    scrollMax = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+  }
+  const total = scrollMax;
+  const vh = innerHeight;
+  const top = el => el.getBoundingClientRect().top + window.scrollY;
+  const P = px => clamp(px, 0, total) / total;
+  const specEl = document.getElementById("spec");
+
+  K.formIn   = P(vh * 0.05);
+  K.formSet  = P(vh * 0.95);
+  K.edIn     = P(top(edEl) - vh * 0.55);
+  K.edMid    = P(top(edEl) + vh * 0.95);
+  K.edOut    = P(top(edEl) + vh * 1.95);
+  K.manIn    = P(top(manEl) - vh * 0.05);
+  K.manOut   = P(top(manEl) + vh * 0.55);
+  K.recIn    = P(top(specEl) - vh * 0.95);
+  K.specIn   = P(top(specEl) - vh * 0.40);
+}
+ScrollTrigger.addEventListener("refresh", buildKeys);
+addEventListener("resize", () => {
+  AR = innerWidth/innerHeight;
+  scrollMax = Math.max(1, document.documentElement.scrollHeight - innerHeight);
+}, { passive: true });
+
+/* ---------------------------------------------------------------- 3D */
+const canvas = document.getElementById("gl");
+let renderer, scene, camera, group, rings = [], dust, core;
+const mats = [];
+const clock = new THREE.Clock();
+const mouse = { x: 0, y: 0, sx: 0, sy: 0 };
+
+const RING_DEFS = [
+  { r: 2.02, t: 0.024 },
+  { r: 1.76, t: 0.018 },
+  { r: 1.52, t: 0.034 },
+  { r: 1.27, t: 0.018 },
+  { r: 1.01, t: 0.026 },
+  { r: 0.76, t: 0.030 }
+];
+const TILT  = [[0,0],[0.60,0.20],[-0.46,0.64],[0.92,-0.50],[-0.70,0.84],[0.30,-0.96]];
+const SPINY = [0.10,-0.16,0.20,-0.09,0.14,-0.22];
+const SPINZ = [0.04,0.07,-0.05,0.09,-0.06,0.03];
+
+const C_A = new THREE.Color("#2A2622"); // obsidian
+const C_B = new THREE.Color("#EFE7D8"); // bone
+const C_C = new THREE.Color("#C9764B"); // vermilion
+const colTmp = new THREE.Color();
+
+function makeEnvTexture(){
+  const w = 1024, h = 512;
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const x = c.getContext("2d");
+
+  const g = x.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, "#ffffff");
+  g.addColorStop(0.10, "#fffdf8");
+  g.addColorStop(0.25, "#f1ece4");
+  g.addColorStop(0.40, "#d2cac0");
+  g.addColorStop(0.50, "#b3aaa0");
+  g.addColorStop(0.62, "#4c453e");
+  g.addColorStop(0.80, "#1b1815");
+  g.addColorStop(1, "#0d0b0a");
+  x.fillStyle = g; x.fillRect(0, 0, w, h);
+
+  const blob = (cx, cy, r, col, a) => {
+    const rg = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    rg.addColorStop(0, col);
+    rg.addColorStop(1, "rgba(0,0,0,0)");
+    x.globalAlpha = a;
+    x.fillStyle = rg;
+    x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.fill();
+    x.globalAlpha = 1;
+  };
+  blob(190, 86, 340, "#ffffff", 1);
+  blob(760, 116, 260, "#fff6e8", 0.95);
+  blob(512, 150, 300, "#ffffff", 0.85);
+  blob(985, 250, 320, "#ff8a4c", 0.30);
+  blob(70, 292, 300, "#8fa8cc", 0.30);
+  blob(430, 200, 220, "#ffffff", 0.55);
+  blob(640, 120, 160, "#ffffff", 0.7);
+
+  const t = new THREE.CanvasTexture(c);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function makeDotTexture(){
+  const s = 64;
+  const c = document.createElement("canvas");
+  c.width = c.height = s;
+  const x = c.getContext("2d");
+  const g = x.createRadialGradient(s/2, s/2, 0, s/2, s/2, s/2);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.4, "rgba(255,240,220,.55)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g; x.fillRect(0, 0, s, s);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function initGL(){
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, TOUCH ? 2 : 1.75));
+  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.06;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(34, AR, 0.1, 120);
+  camera.position.set(0, 0, 8.4);
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  pmrem.compileEquirectangularShader();
+  scene.environment = pmrem.fromEquirectangular(makeEnvTexture()).texture;
+  pmrem.dispose();
+
+  group = new THREE.Group();
+  scene.add(group);
+
+  const matBody = new THREE.MeshPhysicalMaterial({
+    color: 0xFFFFFF, metalness: 1, roughness: 0.10,
+    clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2.1
+  });
+  const matCore = matBody.clone();
+  matCore.roughness = 0.07;
+  mats.push(matBody, matCore);
+
+  const seg = TOUCH ? 150 : 260;
+  RING_DEFS.forEach((d) => {
+    const geo = new THREE.TorusGeometry(d.r, d.t, TOUCH ? 8 : 12, seg);
+    const m = new THREE.Mesh(geo, matBody);
+    group.add(m);
+    rings.push(m);
+  });
+
+  core = new THREE.Mesh(new THREE.SphereGeometry(0.29, 48, 36), matCore);
+  group.add(core);
+
+  // dust
+  const N = TOUCH ? 240 : 560;
+  const pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++){
+    const r = 3.2 + Math.random() * 6.5;
+    const th = Math.random() * Math.PI * 2;
+    const ph = Math.acos(2 * Math.random() - 1);
+    pos[i*3]   = r * Math.sin(ph) * Math.cos(th);
+    pos[i*3+1] = r * Math.cos(ph) * 0.7;
+    pos[i*3+2] = r * Math.sin(ph) * Math.sin(th);
+  }
+  const dg = new THREE.BufferGeometry();
+  dg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  dust = new THREE.Points(dg, new THREE.PointsMaterial({
+    size: 0.042, map: makeDotTexture(), transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, color: 0xffe8cd, opacity: 0.34
+  }));
+  scene.add(dust);
+
+  // lights
+  const key = new THREE.DirectionalLight(0xfff2dc, 1.1);
+  key.position.set(4.5, 6, 5);
+  scene.add(key);
+
+  const rim = new THREE.PointLight(0xff6a2a, 4, 16, 2);
+  rim.position.set(-3.4, -1.8, 2.6);
+  scene.add(rim);
+
+  const cool = new THREE.PointLight(0x6f8fbf, 5, 16, 2);
+  cool.position.set(3.2, 2.4, -3.5);
+  scene.add(cool);
+
+  bindMouse();
+  onResize();
+}
+
+function bindMouse(){
+  if (!FINE) return;
+  addEventListener("pointermove", e => {
+    mouse.x = (e.clientX / innerWidth) * 2 - 1;
+    mouse.y = (e.clientY / innerHeight) * 2 - 1;
+  }, { passive: true });
+}
+
+function onResize(){
+  if (!renderer) return;
+  AR = innerWidth / innerHeight;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, TOUCH ? 2 : 1.75));
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = AR;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", onResize, { passive: true });
+
+/* ---------------------------------------------------------------- rig */
+function keyed(p, arr){
+  if (p <= arr[0][0]) return arr[0][1];
+  for (let i = 0; i < arr.length - 1; i++){
+    const [p0, v0] = arr[i], [p1, v1] = arr[i+1];
+    if (p <= p1){
+      const t = p1 - p0 < 1e-6 ? 1 : smooth(clamp((p - p0) / (p1 - p0), 0, 1));
+      return lerp(v0, v1, t);
+    }
+  }
+  return arr[arr.length - 1][1];
+}
+
+function scrollP(){
+  const max = scrollMax;
+  return max <= 0 ? 0 : clamp(window.scrollY / max, 0, 1);
+}
+
+let pSmooth = 0;
+let time = 0;
+let wasOnStage = true;
+
+function frame(){
+  requestAnimationFrame(frame);
+  if (!renderer || document.hidden) return;
+  const dt = Math.min(clock.getDelta(), 0.05);
+  time += RM ? dt * 0.15 : dt;
+
+  const p = scrollP();
+  pSmooth = lerp(pSmooth, p, 0.09);
+  const sp = RM ? p : pSmooth;
+
+  /* --- keyframed posture ------------------------------------------------ */
+  const spread = keyed(sp, [
+    [0, 1.00], [K.formIn, 1.00], [K.formSet, 0.10], [K.edIn, 0.10],
+    [K.edMid, 0.92], [K.edOut, 0.72], [K.manIn, 0.62], [K.manOut, 0.34], [1, 0.30]
+  ]);
+  const dxN = keyed(sp, [
+    [0, 0.30], [K.formIn, 0.30], [K.formSet, 0.52], [K.edIn, 0.52],
+    [K.edMid, 0.46], [K.manIn, 0.58], [K.manOut, 0.62], [K.specIn, 0.55], [1, 0.45]
+  ]);
+  const camZ = keyed(sp, [
+    [0, 8.45], [K.formIn, 8.30], [K.formSet, 6.55], [K.edIn, 6.55],
+    [K.edMid, 7.30], [K.manIn, 8.10], [K.manOut, 8.60], [1, 8.20]
+  ]);
+  const scl = keyed(sp, [
+    [0, 1.00], [K.formSet, 1.05], [K.edMid, 0.96], [K.manIn, 0.92], [1, 0.86]
+  ]);
+  const dyN = keyed(sp, [
+    [0, 0.02], [K.formSet, 0.05], [K.manIn, 0.06], [K.recIn, 0.06],
+    [K.specIn, 1.05], [1, 1.15]
+  ]);
+  const dim = keyed(sp, [
+    [0, 1], [K.recIn, 1], [K.specIn, 0.10], [0.94, 0]
+  ]);
+
+  /* --- responsive framing ---------------------------------------------- */
+  const fitZ = AR < 1 ? Math.min(1.52, 0.95 / AR) : 1;
+  const zEff = camZ * fitZ;
+  const halfH = Math.tan(camera.fov * Math.PI / 360) * zEff;
+  const halfW = halfH * camera.aspect;
+  const dxFit = clamp((AR - 0.62) / 0.95, 0, 1);
+
+  mouse.sx = lerp(mouse.sx, FINE ? mouse.x : 0, 0.055);
+  mouse.sy = lerp(mouse.sy, FINE ? mouse.y : 0, 0.055);
+
+  camera.position.z = zEff;
+  camera.position.x = mouse.sx * 0.30;
+  camera.position.y = -mouse.sy * 0.24;
+  camera.lookAt(0, 0, 0);
+
+  group.position.x = dxN * halfW * dxFit;
+  group.position.y = dyN * halfH;
+  group.scale.setScalar(scl * 0.92);
+
+  group.rotation.y = time * 0.075 + sp * 2.7 + mouse.sx * 0.12;
+  group.rotation.x = mouse.sy * 0.10;
+
+  rings.forEach((ring, i) => {
+    ring.rotation.x = TILT[i][0] * spread;
+    ring.rotation.z = TILT[i][1] * spread;
+    ring.rotation.y = time * SPINY[i] * 3 + i * 0.62 + spread * i * 0.18;
+    ring.rotation.y += time * SPINZ[i] * 2;
+  });
+
+  core.rotation.y = time * 0.2;
+  core.rotation.x = time * 0.11;
+
+  dust.rotation.y = time * 0.016;
+  dust.rotation.x = time * 0.006;
+
+  /* --- edition material ------------------------------------------------- */
+  let e = 0;
+  if (K.edOut > K.edIn) e = clamp((sp - K.edIn) / (K.edOut - K.edIn), 0, 1);
+  if (e < 0.5) colTmp.copy(C_A).lerp(C_B, e * 2);
+  else colTmp.copy(C_B).lerp(C_C, (e - 0.5) * 2);
+  colTmp.multiplyScalar(dim);
+
+  for (const m of mats){ m.color.copy(colTmp); m.envMapIntensity = 2.1 * dim; }
+  mats[0].roughness = lerp(0.22, 0.15, Math.abs(e - 0.5) * 2);
+  mats[1].roughness = 0.07;
+  dust.material.opacity = 0.34 * dim;
+
+  const onStage = dim > 0.006;
+  group.visible = onStage;
+  dust.visible = onStage;
+
+  /* idle the GPU once the object is off-stage — the spec plate is where people stop to read */
+  if (onStage || wasOnStage){
+    renderer.render(scene, camera);
+  }
+  wasOnStage = onStage;
+}
+
+/* ---------------------------------------------------------------- rail + progress */
+const railFill = document.getElementById("railFill");
+const railNum  = document.getElementById("railNum");
+const sections = [
+  ["01", document.getElementById("hero")],
+  ["02", formEl],
+  ["03", edEl],
+  ["04", manEl],
+  ["05", document.getElementById("spec")],
+  ["06", document.getElementById("footer")]
+];
+
+const topbarEl = document.querySelector(".topbar");
+let lastScrollY = 0;
+
+addEventListener("scroll", () => {
+  const p = scrollP();
+  railFill.style.transform = `scaleY(${p})`;
+  const y = window.scrollY + innerHeight * 0.4;
+  let label = "01";
+  for (const [n, el] of sections){
+    if (el.offsetTop <= y) label = n;
+  }
+  if (railNum.textContent !== label) railNum.textContent = label;
+
+  const sy = window.scrollY;
+  if (sy < 140) topbarEl.classList.remove("hide");
+  else if (sy > lastScrollY + 6) topbarEl.classList.add("hide");
+  else if (sy < lastScrollY - 6) topbarEl.classList.remove("hide");
+  lastScrollY = sy;
+}, { passive: true });
+
+/* ---------------------------------------------------------------- cursor */
+if (FINE){
+  document.documentElement.classList.add("has-cursor");
+  const ringEl = document.querySelector(".cur-ring");
+  const dotEl  = document.querySelector(".cur-dot");
+  let cx = innerWidth/2, cy = innerHeight/2, rx = cx, ry = cy;
+
+  addEventListener("pointermove", e => { cx = e.clientX; cy = e.clientY; }, { passive: true });
+  (function loopCur(){
+    rx = lerp(rx, cx, 0.16); ry = lerp(ry, cy, 0.16);
+    ringEl.style.transform = `translate(${rx}px, ${ry}px)`;
+    dotEl.style.transform  = `translate(${cx}px, ${cy}px)`;
+    requestAnimationFrame(loopCur);
+  })();
+
+  document.querySelectorAll("[data-hover], a, button").forEach(el => {
+    el.addEventListener("pointerenter", () => document.documentElement.classList.add("cur-hot"));
+    el.addEventListener("pointerleave", () => document.documentElement.classList.remove("cur-hot"));
+  });
+}
+
+/* ---------------------------------------------------------------- anchors */
+function scrollToEl(el){
+  const y = el === document.body ? 0 : el.getBoundingClientRect().top + window.scrollY;
+  if (lenis) lenis.scrollTo(y, { duration: 1.25 });
+  else window.scrollTo({ top: y, behavior: RM ? "auto" : "smooth" });
+}
+
+document.querySelectorAll('a[href^="#"]').forEach(a => {
+  a.addEventListener("click", e => {
+    const href = a.getAttribute("href");
+    if (!href || href === "#") return;
+    const target = document.querySelector(href);
+    if (!target) return;
+    e.preventDefault();
+    scrollToEl(target);
+    if (history.replaceState) history.replaceState(null, "", href);
+    if (!target.hasAttribute("tabindex")) target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+  });
+});
+
+/* ---------------------------------------------------------------- boot */
+const loaderEl = document.getElementById("loader");
+const lNum = document.getElementById("lNum");
+const lBar = document.getElementById("lBar");
+
+let started = false;
+function boot(){
+  if (started) return;
+  started = true;
+  if (!RM) heroIntro();
+  document.body.classList.remove("is-loading");
+  document.body.classList.add("ready");
+  buildKeys();
+  loaderEl.classList.add("done");
+  setTimeout(() => { ScrollTrigger.refresh(); buildKeys(); }, 900);
+}
+
+function runLoader(){
+  let n = 0;
+  const tick = setInterval(() => {
+    n = Math.min(100, n + Math.random() * 11 + 4);
+    const v = Math.floor(n);
+    lNum.textContent = String(v).padStart(2, "0");
+    lBar.style.transform = `scaleX(${v / 100})`;
+    if (v >= 100){
+      clearInterval(tick);
+      setTimeout(boot, 340);
+    }
+  }, 62);
+}
+
+const hasWebGL = (() => {
+  try {
+    const c = document.createElement("canvas");
+    return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl")));
+  } catch (e) { return false; }
+})();
+
+if (hasWebGL){
+  try {
+    initGL();
+    frame();
+  } catch (err){
+    console.warn("WebGL unavailable:", err);
+    document.body.classList.add("no-gl");
+  }
+} else {
+  document.body.classList.add("no-gl");
+}
+
+buildKeys();
+ScrollTrigger.refresh();
+buildKeys();
+
+const fontsReady = document.fonts ? document.fonts.ready : Promise.resolve();
+Promise.race([fontsReady, new Promise(r => setTimeout(r, 2600))]).then(runLoader);
+</script>
+</body>
+</html>

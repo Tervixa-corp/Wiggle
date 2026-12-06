@@ -2,10 +2,12 @@
 
 Local-first AI software engineering workbench developed by **Tervixa Corporation** (`tervixa.in`).
 
-The app is a native desktop window: a Rust binary with a [Slint](https://slint.dev) UI
-(`crates/wiggle-ui`). There is no webview, no browser tab and **no local HTTP listener** — the UI talks to
-the OpenCode engine over `stdio` JSON-RPC (ACP), so nothing is exposed on a port and model traffic goes
-straight from your machine to the provider you configure with your own key.
+The app is a native desktop window: a Rust binary hosting an Edge WebView2 shell (`tao` + `wry` custom
+protocol `wiggle://` / `http://wiggle.localhost`) in `crates/wiggle-ui`. There is **no local HTTP listener**
+— UI events go over WebView2 IPC (`window.ipc.postMessage`), and the backend drives the OpenCode engine
+over `stdio` JSON-RPC (ACP) and interactive shells over Windows ConPTY (`CreatePseudoConsole`), so
+nothing is exposed on a network port and model traffic goes straight from your machine to the provider you
+configure with your own key.
 
 ## Build and run
 
@@ -48,13 +50,19 @@ safety.
   forward history, per-session model and reasoning-effort choice, renaming and deletion.
 - **Transcript.** Streamed assistant text, tool calls grouped per turn, unified diff blocks, permission
   prompts with allow-once / allow-always / reject, per-message feedback, turn revert and copy.
-- **Composer.** Enter submits (Shift+Enter adds a newline), `/` slash commands, `@` file mentions, queued
-  prompts while a turn runs, stop, dictation and attachments.
-- **Workspace.** File tree with `Ctrl+F` filtering, read-only file preview, git branch and changed-file
-  list, external link opening restricted to `http(s)` URLs and local `.html` files.
-- **Right panel.** Files, terminal runner, diffs, plugins and usage tabs, collapsible with `Ctrl+\`.
-- **Settings.** Appearance (theme, density, contrast), providers and API keys, MCP servers and tools,
-  agent skills, usage and limits, engine diagnostics, keyboard shortcuts.
+- **Composer.** Enter submits (Shift+Enter adds a newline), `! <cmd>` sends directly to interactive shell,
+  `/compact`, `/review`, `/undo`, `/redo`, `/` slash & `@` mention keyboard navigation, clipboard image paste
+  (`Ctrl+V`), queued prompts & mid-turn steering (`_session/steering`), dictation and attachments.
+- **Workspace.** File tree with `Ctrl+F` filtering, read-only file preview, git branch & worktree switching,
+  stage/unstage/discard/commit workflow, Unified vs Split inline diffs with line comments, and external link
+  opening restricted to `http(s)` URLs and local `.html` files.
+- **Right panel.** Overview, persistent ConPTY interactive Terminal (with `Ctrl+C`, Restart, Quote, Clear),
+  Files, Changes, Usage & Streak, and Skills tabs, collapsible with `Ctrl+\`.
+- **Settings.** All 13 sections wired: General (workspace, approval policy, auto-compact thresholds),
+  Notifications history & Bell feed, Account & Git identity, Appearance (Matte Dark / Porcelain Light +
+  wallpapers), Usage limits, Billing & Zen tiers, Provider Keys/OAuth, Developer API (MCP stdio/remote),
+  Project settings (branches, worktrees, `WIGGLE.md` / `AGENTS.md`), Skills, Shortcuts, Apps & Engine
+  stderr diagnostics, and Archived sessions.
 
 Config lives in `~/.wiggle/` (`settings.json`, `sessions.json`); set `WIGGLE_CONFIG_DIR` to move it. The
 OpenCode compaction threshold is written into your existing
@@ -71,7 +79,7 @@ controls, with a ring on the focused control; arrows / page keys / home / end sc
 ## Repository
 
 ```
-crates/wiggle-ui/      Native desktop workbench (Rust + Slint)
+crates/wiggle-ui/      Native desktop workbench (Rust + WebView2 / ConPTY)
 crates/wiggle-core/    Shared engine types and provider catalog handling
 crates/wiggle-memory/  Local memory store
 crates/wiggle-browser/ Readable page extraction
@@ -81,8 +89,8 @@ packaging/             NSIS installer script and app icon
 scripts/               Installer build helper
 ```
 
-`crates/wiggle-ui` is deliberately its own Cargo workspace: `slint-build` and `wiggle-cli`'s `ratatui`
-pin different `unicode-width` versions, and keeping them apart leaves the CLI dependencies untouched.
+`crates/wiggle-ui` is deliberately its own Cargo workspace so desktop dependencies (`tao`, `wry`, `rusqlite 0.43`)
+and CLI dependencies (`ratatui`, `rusqlite 0.32`) stay isolated without native SQLite symbol collisions.
 
 ## Security boundaries
 
@@ -98,6 +106,10 @@ absolute paths, `..`, drive prefixes and NUL bytes, and preview reads stop at 51
   turns.
 - File editing happens through the engine's tool calls; the file pane is a preview, not an editor.
 - Verified on Windows 10/11. macOS and Linux are untested.
+
+## Design reference
+
+- Desktop UI layout inspired by Freebuff.
 
 ## License
 

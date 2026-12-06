@@ -6,7 +6,12 @@ pub mod chrome;
 
 #[cfg(not(target_os = "windows"))]
 pub mod chrome {
-    pub fn install(_ui: slint::Weak<crate::AppWindow>) {}
+    pub fn install(
+        _hwnd: isize,
+        _ui: crate::Weak<crate::AppWindow>,
+        _frame: crate::core::palette::Palette,
+    ) {
+    }
     pub fn minimize() {}
     pub fn toggle_maximize() {}
     pub fn close() {}

@@ -7,6 +7,7 @@
 pub mod markdown;
 pub mod opencode_info;
 pub mod palette;
+pub mod pty;
 pub mod sessions;
 pub mod settings;
 pub mod snapshots;

@@ -5,7 +5,7 @@
 //! return Slint model rows, which keeps `main` free of transcript layout.
 
 use crate::*;
-use slint::{ModelRc, VecModel};
+use crate::{ModelRc, SharedString, VecModel};
 
 pub(crate) fn split_diff_rows(diff: &str) -> Vec<crate::DiffLineRow> {
     core::markdown::diff_lines_with_numbers(diff)
@@ -49,7 +49,7 @@ pub(crate) fn table_segment_rows(headers: &[String], rows: &[Vec<String>]) -> (S
     let mut text_fallback = String::new();
     if !headers.is_empty() {
         text_fallback.push_str(&headers.join(" | "));
-        let cells: Vec<slint::SharedString> = headers.iter().map(|s| s.clone().into()).collect();
+        let cells: Vec<SharedString> = headers.iter().map(|s| s.clone().into()).collect();
         table_items.push(crate::TableRowItem {
             header: true,
             cells: ModelRc::new(VecModel::from(cells)),
@@ -60,7 +60,7 @@ pub(crate) fn table_segment_rows(headers: &[String], rows: &[Vec<String>]) -> (S
             text_fallback.push('\n');
         }
         text_fallback.push_str(&row.join(" | "));
-        let cells: Vec<slint::SharedString> = row.iter().map(|s| s.clone().into()).collect();
+        let cells: Vec<SharedString> = row.iter().map(|s| s.clone().into()).collect();
         table_items.push(crate::TableRowItem {
             header: false,
             cells: ModelRc::new(VecModel::from(cells)),
@@ -69,7 +69,28 @@ pub(crate) fn table_segment_rows(headers: &[String], rows: &[Vec<String>]) -> (S
     (text_fallback, ModelRc::new(VecModel::from(table_items)))
 }
 
+fn inline_span_rows(raw_text: &str) -> ModelRc<crate::InlineSpanItem> {
+    let tokens = core::markdown::tokenize_inline_for_flow(raw_text);
+    if tokens.is_empty() {
+        return ModelRc::default();
+    }
+    let rows: Vec<crate::InlineSpanItem> = tokens
+        .into_iter()
+        .map(|(kind, text, url)| crate::InlineSpanItem {
+            kind,
+            text: text.into(),
+            url: url.into(),
+        })
+        .collect();
+    ModelRc::new(VecModel::from(rows))
+}
+
+#[cfg(test)]
 pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
+    build_transcript_items_rt(app.active_rt())
+}
+
+pub(crate) fn build_transcript_items_rt(app: &SessionRuntime) -> Vec<crate::TranscriptItem> {
     let mut turn_diffs: BTreeMap<i32, (i32, i32)> = BTreeMap::new();
     let mut turn_tools: BTreeMap<i32, i32> = BTreeMap::new();
     for b in &app.blocks {
@@ -160,7 +181,9 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
                     kind: group_kind,
                     title: title.into(),
                     subtitle: subtitle.into(),
+                    file_path: "".into(),
                     body: body.into(),
+                    inline_spans: ModelRc::default(),
                     code_lang: "".into(),
                     code_body: "".into(),
                     table_rows: ModelRc::default(),
@@ -185,12 +208,13 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
         }
 
         if b.kind == 3 {
-            let segs = core::markdown::split_markdown(&b.body);
+            let segs = core::markdown::split_markdown_rich(&b.body);
             if segs.len() <= 1 {
-                let (body, code_lang, code_body, table_rows, is_heading, heading_level, lead_code) =
+                let (body, raw_inline, code_lang, code_body, table_rows, is_heading, heading_level, lead_code) =
                     match segs.into_iter().next() {
-                        Some(core::markdown::MessageSegment::Heading { level, text }) => (
+                        Some((core::markdown::MessageSegment::Heading { level, text }, _)) => (
                             text,
+                            String::new(),
                             String::new(),
                             String::new(),
                             ModelRc::default(),
@@ -198,7 +222,8 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
                             level as i32,
                             String::new(),
                         ),
-                        Some(core::markdown::MessageSegment::CodeBlock { lang, code }) => (
+                        Some((core::markdown::MessageSegment::CodeBlock { lang, code }, _)) => (
+                            String::new(),
                             String::new(),
                             lang,
                             code,
@@ -207,12 +232,13 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
                             0,
                             String::new(),
                         ),
-                        Some(core::markdown::MessageSegment::Table { headers, rows }) => {
+                        Some((core::markdown::MessageSegment::Table { headers, rows }, _)) => {
                             let (fallback, model) = table_segment_rows(&headers, &rows);
-                            (fallback, String::new(), String::new(), model, false, 0, String::new())
+                            (fallback, String::new(), String::new(), String::new(), model, false, 0, String::new())
                         }
-                        Some(core::markdown::MessageSegment::Prose(p)) => (
+                        Some((core::markdown::MessageSegment::Prose(p), raw_p)) => (
                             p,
+                            raw_p,
                             String::new(),
                             String::new(),
                             ModelRc::default(),
@@ -220,8 +246,9 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
                             0,
                             String::new(),
                         ),
-                        Some(core::markdown::MessageSegment::Bullet { indent, lead_code, text }) => (
+                        Some((core::markdown::MessageSegment::Bullet { indent, lead_code, text }, raw_tail)) => (
                             text,
+                            raw_tail,
                             String::new(),
                             String::new(),
                             ModelRc::default(),
@@ -233,6 +260,7 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
                             plain(&b.body),
                             String::new(),
                             String::new(),
+                            String::new(),
                             ModelRc::default(),
                             false,
                             0,
@@ -242,33 +270,72 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
                 let link_url = core::markdown::extract_first_url(&body).unwrap_or_default();
                 let seg_id = b.id.clone();
                 let fb = app.block_feedback.get(&seg_id).copied().unwrap_or(0);
-                out.push(crate::TranscriptItem {
-                    id: seg_id.into(),
-                    kind: 3,
-                    title: b.title.clone().into(),
-                    subtitle: b.subtitle.clone().into(),
-                    body: body.into(),
-                    code_lang: code_lang.into(),
-                    code_body: code_body.into(),
-                    table_rows,
-                    diff_lines: ModelRc::default(),
-                    is_heading,
-                    heading_level,
-                    lead_code: lead_code.into(),
-                    link_url: link_url.into(),
-                    expanded: b.expanded,
-                    running: b.running,
-                    failed: b.failed,
-                    diff_added: 0,
-                    diff_removed: 0,
-                    group_count: 1,
-                    feedback: fb,
-                    turn_id: b.turn_id,
-                    hidden_by_turn: false,
-                });
+                // If multi-line prose contains inline formatting, split into per-line
+                // items so every line renders its own DM Mono code pills & bold weights.
+                if raw_inline.contains('\n') && (raw_inline.contains('`') || raw_inline.contains("**") || raw_inline.contains("](")) {
+                    let lines: Vec<&str> = raw_inline.lines().filter(|l| !l.trim().is_empty()).collect();
+                    let line_total = lines.len();
+                    for (lidx, ln) in lines.into_iter().enumerate() {
+                        let sub_id = format!("{seg_id}_l{lidx}");
+                        let sub_fb = app.block_feedback.get(&sub_id).copied().unwrap_or(0);
+                        out.push(crate::TranscriptItem {
+                            id: sub_id.into(),
+                            kind: 3,
+                            title: if lidx == 0 { b.title.clone() } else { String::new() }.into(),
+                            subtitle: if lidx == 0 { b.subtitle.clone() } else { String::new() }.into(),
+                            file_path: "".into(),
+                            body: ln.into(),
+                            inline_spans: inline_span_rows(ln),
+                            code_lang: "".into(),
+                            code_body: "".into(),
+                            table_rows: ModelRc::default(),
+                            diff_lines: ModelRc::default(),
+                            is_heading: false,
+                            heading_level: 0,
+                            lead_code: "".into(),
+                            link_url: core::markdown::extract_first_url(ln).unwrap_or_default().into(),
+                            expanded: true,
+                            running: b.running || lidx + 1 < line_total,
+                            failed: b.failed,
+                            diff_added: 0,
+                            diff_removed: 0,
+                            group_count: 1,
+                            feedback: sub_fb,
+                            turn_id: b.turn_id,
+                            hidden_by_turn: false,
+                        });
+                    }
+                } else {
+                    out.push(crate::TranscriptItem {
+                        id: seg_id.into(),
+                        kind: 3,
+                        title: b.title.clone().into(),
+                        subtitle: b.subtitle.clone().into(),
+                        file_path: "".into(),
+                        body: body.into(),
+                        inline_spans: inline_span_rows(&raw_inline),
+                        code_lang: code_lang.into(),
+                        code_body: code_body.into(),
+                        table_rows,
+                        diff_lines: ModelRc::default(),
+                        is_heading,
+                        heading_level,
+                        lead_code: lead_code.into(),
+                        link_url: link_url.into(),
+                        expanded: b.expanded,
+                        running: b.running,
+                        failed: b.failed,
+                        diff_added: 0,
+                        diff_removed: 0,
+                        group_count: 1,
+                        feedback: fb,
+                        turn_id: b.turn_id,
+                        hidden_by_turn: false,
+                    });
+                }
             } else {
                 let total_segs = segs.len();
-                for (idx, seg) in segs.into_iter().enumerate() {
+                for (idx, (seg, raw_inline)) in segs.into_iter().enumerate() {
                     let (body, code_lang, code_body, table_rows, is_heading, heading_level, lead_code) =
                         match seg {
                             core::markdown::MessageSegment::Heading { level, text } => (
@@ -315,30 +382,67 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
                     let link_url = core::markdown::extract_first_url(&body).unwrap_or_default();
                     let seg_id = format!("{}_{idx}", b.id);
                     let fb = app.block_feedback.get(&seg_id).copied().unwrap_or(0);
-                    out.push(crate::TranscriptItem {
-                        id: seg_id.into(),
-                        kind: 3,
-                        title: if idx == 0 { b.title.clone() } else { String::new() }.into(),
-                        subtitle: if idx == 0 { b.subtitle.clone() } else { String::new() }.into(),
-                        body: body.into(),
-                        code_lang: code_lang.into(),
-                        code_body: code_body.into(),
-                        table_rows,
-                        diff_lines: ModelRc::default(),
-                        is_heading,
-                        heading_level,
-                        lead_code: lead_code.into(),
-                        link_url: link_url.into(),
-                        expanded: true,
-                        running: b.running || idx + 1 < total_segs,
-                        failed: b.failed,
-                        diff_added: 0,
-                        diff_removed: 0,
-                        group_count: 1,
-                        feedback: fb,
-                        turn_id: b.turn_id,
-                        hidden_by_turn: false,
-                    });
+                    if raw_inline.contains('\n') && lead_code.is_empty() && !is_heading && (raw_inline.contains('`') || raw_inline.contains("**") || raw_inline.contains("](")) {
+                        let lines: Vec<&str> = raw_inline.lines().filter(|l| !l.trim().is_empty()).collect();
+                        let line_total = lines.len();
+                        for (lidx, ln) in lines.into_iter().enumerate() {
+                            let sub_id = format!("{seg_id}_l{lidx}");
+                            let sub_fb = app.block_feedback.get(&sub_id).copied().unwrap_or(0);
+                            out.push(crate::TranscriptItem {
+                                id: sub_id.into(),
+                                kind: 3,
+                                title: if idx == 0 && lidx == 0 { b.title.clone() } else { String::new() }.into(),
+                                subtitle: if idx == 0 && lidx == 0 { b.subtitle.clone() } else { String::new() }.into(),
+                                file_path: "".into(),
+                                body: ln.into(),
+                                inline_spans: inline_span_rows(ln),
+                                code_lang: "".into(),
+                                code_body: "".into(),
+                                table_rows: ModelRc::default(),
+                                diff_lines: ModelRc::default(),
+                                is_heading: false,
+                                heading_level: 0,
+                                lead_code: "".into(),
+                                link_url: core::markdown::extract_first_url(ln).unwrap_or_default().into(),
+                                expanded: true,
+                                running: b.running || idx + 1 < total_segs || lidx + 1 < line_total,
+                                failed: b.failed,
+                                diff_added: 0,
+                                diff_removed: 0,
+                                group_count: 1,
+                                feedback: sub_fb,
+                                turn_id: b.turn_id,
+                                hidden_by_turn: false,
+                            });
+                        }
+                    } else {
+                        out.push(crate::TranscriptItem {
+                            id: seg_id.into(),
+                            kind: 3,
+                            title: if idx == 0 { b.title.clone() } else { String::new() }.into(),
+                            subtitle: if idx == 0 { b.subtitle.clone() } else { String::new() }.into(),
+                            file_path: "".into(),
+                            body: body.into(),
+                            inline_spans: inline_span_rows(&raw_inline),
+                            code_lang: code_lang.into(),
+                            code_body: code_body.into(),
+                            table_rows,
+                            diff_lines: ModelRc::default(),
+                            is_heading,
+                            heading_level,
+                            lead_code: lead_code.into(),
+                            link_url: link_url.into(),
+                            expanded: true,
+                            running: b.running || idx + 1 < total_segs,
+                            failed: b.failed,
+                            diff_added: 0,
+                            diff_removed: 0,
+                            group_count: 1,
+                            feedback: fb,
+                            turn_id: b.turn_id,
+                            hidden_by_turn: false,
+                        });
+                    }
                 }
             }
             i += 1;
@@ -369,7 +473,9 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
             kind: b.kind,
             title: b.title.clone().into(),
             subtitle: b.subtitle.clone().into(),
+            file_path: b.file_path.clone().into(),
             body: b.body.clone().into(),
+            inline_spans: ModelRc::default(),
             code_lang: "".into(),
             code_body: "".into(),
             table_rows: ModelRc::default(),
@@ -393,15 +499,17 @@ pub(crate) fn build_transcript_items(app: &App) -> Vec<crate::TranscriptItem> {
     out
 }
 
-pub(crate) fn transcript_fingerprint(app: &App) -> u64 {
+pub(crate) fn transcript_fingerprint_rt(app: &SessionRuntime) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    app.session_key.hash(&mut hasher);
     app.blocks.len().hash(&mut hasher);
     for block in &app.blocks {
         block.id.hash(&mut hasher);
         block.kind.hash(&mut hasher);
         block.title.hash(&mut hasher);
         block.subtitle.hash(&mut hasher);
+        block.file_path.hash(&mut hasher);
         block.body.hash(&mut hasher);
         block.expanded.hash(&mut hasher);
         block.running.hash(&mut hasher);
@@ -423,8 +531,19 @@ pub(crate) fn transcript_fingerprint(app: &App) -> u64 {
     hasher.finish()
 }
 
-pub(crate) fn apply_stream_update(state: &mut App, upd: StreamUpdate) {
-    let root = state.settings.workspace();
+#[cfg(test)]
+pub(crate) fn apply_stream_update(app: &mut App, upd: StreamUpdate) {
+    let mut seq = app.work_seq;
+    apply_stream_update_rt(app.active_rt_mut(), &mut seq, upd);
+    app.work_seq = seq;
+}
+
+pub(crate) fn apply_stream_update_rt(
+    state: &mut SessionRuntime,
+    work_seq: &mut u64,
+    upd: StreamUpdate,
+) {
+    let root = state.cwd.clone();
     let tid = state.current_turn_id.max(1);
     match upd {
         StreamUpdate::UserMessageChunk(text) => {
@@ -434,16 +553,17 @@ pub(crate) fn apply_stream_update(state: &mut App, upd: StreamUpdate) {
                     return;
                 }
             }
-            state.work_seq += 1;
+            *work_seq += 1;
             state.current_turn_id += 1;
             let replay_tid = state.current_turn_id;
-            push_block(
+            push_block_rt(
                 state,
                 TranscriptBlock {
-                    id: format!("replay_u_{}", state.work_seq),
+                    id: format!("replay_u_{}", *work_seq),
                     kind: 0,
                     title: String::new(),
                     subtitle: String::new(),
+                    file_path: String::new(),
                     body: text,
                     expanded: true,
                     running: false,
@@ -461,14 +581,15 @@ pub(crate) fn apply_stream_update(state: &mut App, upd: StreamUpdate) {
                     return;
                 }
             }
-            state.work_seq += 1;
-            push_block(
+            *work_seq += 1;
+            push_block_rt(
                 state,
                 TranscriptBlock {
-                    id: format!("think_{}", state.work_seq),
+                    id: format!("think_{}", *work_seq),
                     kind: 2,
                     title: "Thinking".to_string(),
                     subtitle: String::new(),
+                    file_path: String::new(),
                     body: text,
                     expanded: false,
                     running: true,
@@ -502,14 +623,15 @@ pub(crate) fn apply_stream_update(state: &mut App, upd: StreamUpdate) {
                     return;
                 }
             }
-            state.work_seq += 1;
-            push_block(
+            *work_seq += 1;
+            push_block_rt(
                 state,
                 TranscriptBlock {
-                    id: format!("msg_{}", state.work_seq),
+                    id: format!("msg_{}", *work_seq),
                     kind: 3,
                     title: String::new(),
                     subtitle: String::new(),
+                    file_path: String::new(),
                     body: text,
                     expanded: true,
                     running: false,
@@ -543,13 +665,14 @@ pub(crate) fn apply_stream_update(state: &mut App, upd: StreamUpdate) {
                 } else {
                     title.clone()
                 };
-                push_block(
+                push_block_rt(
                     state,
                     TranscriptBlock {
                         id: id.clone(),
                         kind: 4,
                         title: cmd_label.clone(),
                         subtitle: "running".to_string(),
+                        file_path: String::new(),
                         body: String::new(),
                         expanded: true,
                         running: is_running,
@@ -581,13 +704,14 @@ pub(crate) fn apply_stream_update(state: &mut App, upd: StreamUpdate) {
                 } else {
                     "Edit"
                 };
-                push_block(
+                push_block_rt(
                     state,
                     TranscriptBlock {
                         id,
                         kind: 5,
                         title: format!("{action} {target}"),
                         subtitle: "running".to_string(),
+                        file_path: target,
                         body: String::new(),
                         expanded: true,
                         running: is_running,
@@ -613,13 +737,14 @@ pub(crate) fn apply_stream_update(state: &mut App, upd: StreamUpdate) {
                     .first()
                     .map(|p| short_path(p, &root))
                     .unwrap_or_else(|| title.clone());
-                push_block(
+                push_block_rt(
                     state,
                     TranscriptBlock {
                         id,
                         kind: 6,
                         title: header,
-                        subtitle: target,
+                        subtitle: target.clone(),
+                        file_path: if kind == "read" { target } else { String::new() },
                         body: String::new(),
                         expanded: false,
                         running: is_running,
@@ -691,6 +816,17 @@ pub(crate) fn apply_stream_update(state: &mut App, upd: StreamUpdate) {
                         block.body = format!("{}\n… (full output in Terminal tab)", clipped.join("\n"));
                     }
                 } else if block.kind == 5 {
+                    if let Some(d) = diffs.first() {
+                        let rel = short_path(&d.path, &root);
+                        if !rel.is_empty() {
+                            block.file_path = rel;
+                        }
+                    } else if let Some(loc) = locations.first() {
+                        let rel = short_path(loc, &root);
+                        if !rel.is_empty() {
+                            block.file_path = rel;
+                        }
+                    }
                     if !diffs.is_empty() {
                         let added: usize = diffs.iter().map(|d| d.added).sum();
                         let removed: usize = diffs.iter().map(|d| d.removed).sum();

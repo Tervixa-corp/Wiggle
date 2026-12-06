@@ -12,7 +12,7 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
-use slint::{Timer, TimerMode, Weak};
+use crate::Weak;
 use windows::Win32::Foundation::{BOOL, LPARAM, LRESULT, POINT, RECT, WPARAM, HWND};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, ScreenToClient};
@@ -87,26 +87,15 @@ fn window() -> Option<HWND> {
     }
 }
 
-pub fn install(ui: Weak<AppWindow>, frame: FrameColors) {
-    attempt_install(ui, frame, 0);
+pub fn install(hwnd: isize, ui: Weak<AppWindow>, frame: FrameColors) {
+    if hwnd != 0 {
+        attach(ui, HWND(hwnd as *mut std::ffi::c_void), frame);
+    }
 }
 
-/// `Window::show()` returns before Windows has mapped and titled the window.
-/// Retry from the event loop (never by sleeping here) so the loop still starts
-/// and the window actually becomes visible.
-fn attempt_install(ui: Weak<AppWindow>, frame: FrameColors, attempt: u32) {
-    if let Some(hwnd) = find_window() {
-        attach(ui, hwnd, frame);
-        return;
-    }
-    if attempt >= 40 {
-        eprintln!("wiggle-ui: could not find its own window; leaving the frame to the toolkit");
-        return;
-    }
-    let weak = ui.clone();
-    Timer::single_shot(std::time::Duration::from_millis(50), move || {
-        attempt_install(weak, frame, attempt + 1);
-    });
+#[allow(dead_code)]
+fn _unused_find_guard() {
+    let _ = find_window();
 }
 
 fn attach(ui: Weak<AppWindow>, hwnd: HWND, frame: FrameColors) {
@@ -132,19 +121,7 @@ fn attach(ui: Weak<AppWindow>, hwnd: HWND, frame: FrameColors) {
         }
     }
 
-    // `WM_SIZE` updates the glyph synchronously; this slower timer is only a
-    // safety net for window state changes that arrive without a size message.
-    let timer = Timer::default();
-    timer.start(
-        TimerMode::Repeated,
-        std::time::Duration::from_millis(200),
-        move || {
-            if let Some(hwnd) = window() {
-                sync_maximized(hwnd);
-            }
-        },
-    );
-    std::mem::forget(timer);
+    // `WM_SIZE` updates the glyph synchronously when maximized/restored.
 }
 
 /// Mirror the real zoom state into the UI so the caption glyph cannot go stale.
