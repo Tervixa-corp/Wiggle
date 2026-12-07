@@ -23,6 +23,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Path packaging/stage -Force | Out-Null
           Copy-Item crates/wiggle-ui/target/release/wiggle-ui.exe "packaging/stage/Tervixa Wiggle.exe" -Force
+          Copy-Item packaging/icon.ico packaging/stage/icon.ico -Force
+          Copy-Item LICENSE packaging/stage/LICENSE -Force
           New-Item -ItemType Directory -Path releases -Force | Out-Null
           makensis packaging/wiggle.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
