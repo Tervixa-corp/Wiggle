@@ -89,7 +89,7 @@ function renderSettingsBody(s, sec) {
           <div class="settings-section-title">${n.unread ? '● ' : ''}${esc(n.title)} <span style="font-weight:400;color:var(--faint);font-size:var(--font-size-caption)">${esc(n.time)}</span></div>
           <div class="settings-section-description">${esc(n.detail)}</div>
         </div>
-        <span class="tab-badge" style="color:${n.kind === 'error' ? 'var(--danger-text)' : n.kind === 'warning' ? '#f59e0b' : 'var(--ok,#4ade80)'}">${esc(n.kind)}</span>
+        <span class="tab-badge" style="color:${n.kind === 'error' ? 'var(--danger-text)' : n.kind === 'warning' ? 'var(--warning-text)' : 'var(--ok,#4ade80)'}">${esc(n.kind)}</span>
       </div>`).join('') || '<div class="settings-card-row explorer-empty">No notifications logged yet in this session.</div>'}
     </div>
     ${s.settingsFeedback ? `<div class="settings-status">${esc(s.settingsFeedback)}</div>` : ''}`;
@@ -123,27 +123,63 @@ function renderSettingsBody(s, sec) {
   }
 
   if (sec === 3) {
-    return `<div class="settings-card">
-      <div class="settings-card-row settings-card-split">
-        <div class="settings-card-copy">
-          <div class="settings-section-title">Color Theme</div>
-          <div class="settings-section-description">Switch between Wiggle Matte Dark and Porcelain Light surfaces.</div>
-        </div>
-        <div class="theme-switch compact" style="margin:0">
-          <button type="button" class="theme-option${!s.isLight ? ' on' : ''}" data-action="select-palette" data-val="wiggle">${icon('moon')} Matte Dark</button>
-          <button type="button" class="theme-option${s.isLight ? ' on' : ''}" data-action="select-palette" data-val="wiggle-light">${icon('sun')} Porcelain Light</button>
-        </div>
+    return `<div class="settings-card" style="padding:16px">
+      <div class="settings-section-title" style="margin-bottom:4px">Workspace Theme</div>
+      <div class="settings-section-description" style="margin-bottom:14px">Choose a color atmosphere for your desktop workbench.</div>
+      <div class="theme-preview-grid">
+        <button type="button" class="theme-preview-card${!s.isLight ? ' is-selected' : ''}" data-action="select-palette" data-val="wiggle">
+          <div class="theme-mini-win is-dark">
+            <div class="theme-mini-sb"><span></span><span></span><span></span></div>
+            <div class="theme-mini-main">
+              <div class="theme-mini-msg-u"></div>
+              <div class="theme-mini-msg-a"></div>
+              <div class="theme-mini-comp"></div>
+            </div>
+          </div>
+          <div class="theme-preview-meta">
+            <span>${icon('moon')} Obsidian Dark</span>
+            ${!s.isLight ? `<span class="tab-badge">Active</span>` : ''}
+          </div>
+        </button>
+        <button type="button" class="theme-preview-card${s.isLight ? ' is-selected' : ''}" data-action="select-palette" data-val="wiggle-light">
+          <div class="theme-mini-win is-light">
+            <div class="theme-mini-sb"><span></span><span></span><span></span></div>
+            <div class="theme-mini-main">
+              <div class="theme-mini-msg-u"></div>
+              <div class="theme-mini-msg-a"></div>
+              <div class="theme-mini-comp"></div>
+            </div>
+          </div>
+          <div class="theme-preview-meta">
+            <span>${icon('sun')} Porcelain Light</span>
+            ${s.isLight ? `<span class="tab-badge">Active</span>` : ''}
+          </div>
+        </button>
       </div>
     </div>
     <h3 class="settings-card-heading">${icon('slidersHorizontal')} <span>Surface Density & Contrast</span></h3>
     <div class="settings-card">
-      ${switchRow('Compact density', 'Tighten sidebar and tree row height to 28px.', s.isCompact, 'toggle-compact-density')}
-      ${switchRow('Strong border contrast', 'Crisper panel dividers and foreground borders.', s.isHighContrast, 'toggle-high-contrast')}
+      ${switchRow('Compact density', 'Tighten sidebar and tree row height for maximum density.', s.isCompact, 'toggle-compact-density')}
+      ${switchRow('Strong border contrast', 'Sharpen hairline dividers and card edges.', s.isHighContrast, 'toggle-high-contrast')}
     </div>`;
   }
 
   if (sec === 4) {
-    return `<div class="settings-card" style="margin-bottom:16px">
+    return `<div class="kpi-grid" style="margin-bottom:16px">
+      <div class="kpi-tile">
+        <span class="kpi-label">Active Today</span>
+        <span class="kpi-val">${esc(s.dailyHoursLabel || '0m')}</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-label">Coding Streak</span>
+        <span class="kpi-val">${s.streakDays || 0} days</span>
+      </div>
+      <div class="kpi-tile">
+        <span class="kpi-label">Free Quota Left</span>
+        <span class="kpi-val">${s.usageRemaining >= 0 ? s.usageRemaining + '%' : 'Unlimited'}</span>
+      </div>
+    </div>
+    <div class="settings-card" style="margin-bottom:16px">
       <div class="settings-card-row settings-card-split">
         <div class="settings-card-copy">
           <div class="settings-section-title">Daily Hours (${esc(s.dailyHoursLabel)})</div>
@@ -154,7 +190,7 @@ function renderSettingsBody(s, sec) {
       <div class="settings-card-row">
         <div style="display:flex;justify-content:space-between;font-size:var(--font-size-ui);margin-bottom:6px">
           <span>Daily Free Quota</span>
-          <strong>${s.usageRemaining >= 0 ? s.usageRemaining + '%' : 'Unlimited'} (${s.usageUsed || 0} / ${s.usageLimit || 200})</strong>
+          <strong style="font-variant-numeric:tabular-nums">${s.usageRemaining >= 0 ? s.usageRemaining + '%' : 'Unlimited'} (${s.usageUsed || 0} / ${s.usageLimit || 200})</strong>
         </div>
         <div class="quota-progress"><span style="width:${s.usageRemaining >= 0 ? s.usageRemaining : 100}%"></span></div>
         <div style="font-size:var(--font-size-label);color:var(--muted);margin-top:6px">${esc(s.usageTip)} · Finished runs: ${s.finishedRuns || 0}</div>
@@ -164,9 +200,9 @@ function renderSettingsBody(s, sec) {
     <div class="settings-card">
       <div class="settings-card-row">
         <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:12px">
-          ${(s.weekDays || []).map((d) => `<div style="text-align:center;padding:8px 4px;border-radius:6px;background:${d.active ? 'color-mix(in srgb, #f59e0b 18%, transparent)' : 'var(--bg)'};color:${d.active ? '#f59e0b' : 'var(--faint)'};border:1px solid var(--border)">
+          ${(s.weekDays || []).map((d) => `<div style="text-align:center;padding:8px 4px;border-radius:var(--r-sm);background:${d.active ? 'color-mix(in srgb, var(--warn) 18%, transparent)' : 'var(--bg)'};color:${d.active ? 'var(--warning-text)' : 'var(--faint)'};border:1px solid var(--border)">
             <div style="font-size:var(--font-size-caption);font-weight:600">${esc(d.label)}</div>
-            <div style="font-size:var(--font-size-ui);margin-top:2px">${d.count}</div>
+            <div style="font-size:var(--font-size-ui);font-variant-numeric:tabular-nums;margin-top:2px">${d.count}</div>
           </div>`).join('')}
         </div>
         <div style="font-size:var(--font-size-ui);color:var(--muted)">Context: ${esc(s.contextSummary)} ${s.tokensLabel ? '· ' + esc(s.tokensLabel) : ''}</div>
@@ -359,7 +395,7 @@ function renderSettingsBody(s, sec) {
       ['Ctrl + W', 'Close active tab'],
       ['Ctrl + B', 'Toggle project sidebar'],
       ['Ctrl + \\ / J', 'Toggle right workbench'],
-      ['Ctrl + K', 'Expand sidebar & search chats'],
+      ['Ctrl + K', 'Open Command Palette (chats, files, models & actions)'],
       ['Ctrl + O', 'Open project switcher'],
       ['Ctrl + /', 'Focus prompt composer'],
       ['Ctrl + V', 'Attach screenshot/image from clipboard'],
@@ -379,7 +415,7 @@ function renderSettingsBody(s, sec) {
     <div class="settings-card">
       ${shortcuts.map(([k, d]) => `<div class="settings-card-row settings-card-split" style="padding:11px 16px;font-size:var(--font-size-ui)">
         <span style="color:var(--text)">${esc(d)}</span>
-        <code class="md-inline">${esc(k)}</code>
+        <kbd class="wiggle-kbd">${esc(k)}</kbd>
       </div>`).join('')}
     </div>`;
   }
@@ -483,7 +519,7 @@ export function renderSettingsOverlay(s, settingsQuery = '') {
 export function renderModals(s) {
   if (s.projectPickerOpen) {
     return `<div class="modal-backdrop" data-action="close-modals">
-      <div class="modal modal-panel" onclick="event.stopPropagation()">
+      <div class="modal modal-panel">
         <div class="modal-head">
           <div class="modal-heading">
             <h3 class="modal-title">Switch Workspace Folder</h3>
@@ -512,22 +548,22 @@ export function renderModals(s) {
 
   if (s.helpModalOpen) {
     return `<div class="modal-backdrop" data-action="close-modals">
-      <div class="modal modal-panel" onclick="event.stopPropagation()">
+      <div class="modal modal-panel">
         <div class="modal-head">
           <div class="modal-heading"><h3 class="modal-title">Keyboard Shortcuts & Tips</h3></div>
           <button type="button" class="icon-button" data-action="close-modals">${icon('x')}</button>
         </div>
         <div class="modal-body">
-          <div style="display:grid;grid-template-columns:1fr auto;gap:10px 16px;font-size:var(--font-size-ui)">
-            <span>New chat session</span><code class="md-inline">Ctrl + N</code>
-            <span>New top tab</span><code class="md-inline">Ctrl + T</code>
-            <span>Close current tab</span><code class="md-inline">Ctrl + W</code>
-            <span>Switch workspace folder</span><code class="md-inline">Ctrl + O</code>
-            <span>Toggle project sidebar</span><code class="md-inline">Ctrl + B</code>
-            <span>Toggle workbench drawer</span><code class="md-inline">Ctrl + \\</code>
-            <span>Search chats</span><code class="md-inline">Ctrl + K</code>
-            <span>Mention workspace file</span><code class="md-inline">@file</code>
-            <span>Run slash command</span><code class="md-inline">/compact · /review · /model</code>
+          <div style="display:grid;grid-template-columns:1fr auto;gap:10px 16px;font-size:var(--font-size-ui);align-items:center">
+            <span>New chat session</span><kbd class="wiggle-kbd">Ctrl + N</kbd>
+            <span>New top tab</span><kbd class="wiggle-kbd">Ctrl + T</kbd>
+            <span>Close current tab</span><kbd class="wiggle-kbd">Ctrl + W</kbd>
+            <span>Switch workspace folder</span><kbd class="wiggle-kbd">Ctrl + O</kbd>
+            <span>Toggle project sidebar</span><kbd class="wiggle-kbd">Ctrl + B</kbd>
+            <span>Toggle workbench drawer</span><kbd class="wiggle-kbd">Ctrl + \\</kbd>
+            <span>Command Palette</span><kbd class="wiggle-kbd">Ctrl + K</kbd>
+            <span>Mention workspace file</span><kbd class="wiggle-kbd">@file</kbd>
+            <span>Run slash command</span><kbd class="wiggle-kbd">/compact · /review · /model</kbd>
           </div>
         </div>
         <div class="modal-foot">

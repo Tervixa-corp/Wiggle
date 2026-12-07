@@ -10,12 +10,15 @@
 //! are handled for free, and there are no child windows to fight the renderer.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use crate::Weak;
-use windows::Win32::Foundation::{BOOL, LPARAM, LRESULT, POINT, RECT, WPARAM, HWND};
+use windows::Win32::Foundation::{BOOL, COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWINDOWATTRIBUTE};
-use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST, ScreenToClient};
+use windows::Win32::Graphics::Gdi::{
+    CreateSolidBrush, DeleteObject, FillRect, GetMonitorInfoW, MonitorFromWindow, ScreenToClient,
+    HDC, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowLongPtrW, SetWindowLongPtrW, CallWindowProcW, DefWindowProcW,
@@ -49,6 +52,8 @@ const HT_BOTTOMRIGHT: isize = 17;
 
 static OLD_PROC: AtomicIsize = AtomicIsize::new(0);
 static HWND_SLOT: AtomicIsize = AtomicIsize::new(0);
+static SPLASH_ACTIVE: AtomicBool = AtomicBool::new(true);
+static WINDOW_REVEALED: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     /// The window proc runs on the UI thread, so the weak handle can live here
@@ -93,6 +98,28 @@ pub fn install(hwnd: isize, ui: Weak<AppWindow>, frame: FrameColors) {
     }
 }
 
+pub fn reveal_maximized() {
+    if WINDOW_REVEALED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if let Some(hwnd) = window() {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+        }
+    }
+}
+
+pub fn set_splash_active(active: bool) {
+    SPLASH_ACTIVE.store(active, Ordering::Release);
+    if !active {
+        if let Some(hwnd) = window() {
+            if let Some(frame) = FRAME_COLORS.with(|slot| *slot.borrow()) {
+                unsafe { apply_dwm(hwnd, frame) };
+            }
+        }
+    }
+}
+
 #[allow(dead_code)]
 fn _unused_find_guard() {
     let _ = find_window();
@@ -100,28 +127,30 @@ fn _unused_find_guard() {
 
 fn attach(ui: Weak<AppWindow>, hwnd: HWND, frame: FrameColors) {
     HWND_SLOT.store(hwnd.0 as isize, Ordering::Relaxed);
+    SPLASH_ACTIVE.store(true, Ordering::Release);
+    WINDOW_REVEALED.store(false, Ordering::Release);
     UI_WEAK.with(|slot| *slot.borrow_mut() = Some(ui.clone()));
 
     FRAME_COLORS.with(|slot| *slot.borrow_mut() = Some(frame));
 
     unsafe {
-        apply_frame_styles(hwnd);
-        apply_dwm(hwnd, frame);
-
-        // Every launch opens maximized. The stock restore size is a sliver, so
-        // a restored first frame would be unusable; the caption's restore
-        // button still works from here.
-        let _ = ShowWindow(hwnd, SW_MAXIMIZE);
-
         let proc_address = window_proc as *const () as usize as isize;
         let previous = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
         if previous != 0 && previous != proc_address {
             OLD_PROC.store(previous, Ordering::Relaxed);
             SetWindowLongPtrW(hwnd, GWLP_WNDPROC, proc_address);
         }
+
+        apply_frame_styles(hwnd);
+        let splash_frame = FrameColors {
+            caption: (3, 3, 4),
+            text: (243, 244, 248),
+        };
+        apply_dwm(hwnd, splash_frame);
     }
 
-    // `WM_SIZE` updates the glyph synchronously when maximized/restored.
+    // Window maximization waits for the first dark WebView2 paint (`reveal_maximized`)
+    // so zero un-composited white frame ever appears before the 0.7s obsidian lead-in.
 }
 
 /// Mirror the real zoom state into the UI so the caption glyph cannot go stale.
@@ -215,11 +244,16 @@ unsafe fn apply_frame_styles(hwnd: HWND) {
 
 unsafe fn apply_dwm(hwnd: HWND, frame: FrameColors) {
     let dark: i32 = 1;
-    let corner: i32 = 2;
-    // DWMWA_COLOR_NONE. DWM was painting its own 1px frame around the whole
-    // window, which read as a stray line along the bottom edge under both
-    // columns. The UI draws its own edges, so the system border is off.
-    let no_border: u32 = 0xFFFF_FFFE;
+    let zoomed = IsZoomed(hwnd).as_bool();
+    // Square corners when maximized prevent a 1px rounded-edge bleed along the bottom;
+    // match border color to the obsidian canvas when dark (or frame caption) so no light line shows.
+    let corner: i32 = if zoomed { 1 } else { 2 };
+    let border_rgb = if frame.caption.0 < 64 && frame.caption.1 < 64 && frame.caption.2 < 64 {
+        (6u8, 7u8, 10u8)
+    } else {
+        frame.caption
+    };
+    let border = colorref(border_rgb);
     let caption = colorref(frame.caption);
     let text = colorref(frame.text);
 
@@ -236,7 +270,7 @@ unsafe fn apply_dwm(hwnd: HWND, frame: FrameColors) {
     set(20, &dark as *const i32 as *const _);
     set(19, &dark as *const i32 as *const _);
     set(33, &corner as *const i32 as *const _);
-    set(34, &no_border as *const u32 as *const _);
+    set(34, &border as *const u32 as *const _);
     set(35, &caption as *const u32 as *const _);
     set(36, &text as *const u32 as *const _);
 }
@@ -263,11 +297,45 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
+        // WM_ERASEBKGND: paint pure obsidian during startup splash (regardless of light/dark
+        // workspace palette), or match theme canvas once splash closes.
+        _ if message == 0x0014 => {
+            let bg_rgb = if SPLASH_ACTIVE.load(Ordering::Acquire) {
+                (3u8, 3u8, 4u8)
+            } else {
+                FRAME_COLORS
+                    .with(|slot| *slot.borrow())
+                    .map(|f| {
+                        if f.caption.0 < 64 && f.caption.1 < 64 && f.caption.2 < 64 {
+                            (6u8, 7u8, 10u8)
+                        } else {
+                            f.caption
+                        }
+                    })
+                    .unwrap_or((6, 7, 10))
+            };
+            let mut rect = RECT::default();
+            if unsafe { windows::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd, &mut rect) }.is_ok() {
+                let brush = unsafe { CreateSolidBrush(COLORREF(colorref(bg_rgb))) };
+                let hdc = HDC(wparam.0 as *mut std::ffi::c_void);
+                let _ = unsafe { FillRect(hdc, &rect, brush) };
+                let _ = unsafe { DeleteObject(brush) };
+            }
+            return LRESULT(1);
+        }
         // WM_SIZE arrives for every maximise, restore and resize, so the glyph
         // is correct by the time the frame is painted.
         _ if message == 0x0005 => {
             sync_maximized(hwnd);
-            if let Some(frame) = FRAME_COLORS.with(|slot| *slot.borrow()) {
+            let active_frame = if SPLASH_ACTIVE.load(Ordering::Acquire) {
+                Some(FrameColors {
+                    caption: (3, 3, 4),
+                    text: (243, 244, 248),
+                })
+            } else {
+                FRAME_COLORS.with(|slot| *slot.borrow())
+            };
+            if let Some(frame) = active_frame {
                 unsafe { apply_dwm(hwnd, frame) };
             }
         }

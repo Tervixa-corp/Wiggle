@@ -1,10 +1,25 @@
-import { icon, logoMarkSvg, wiggleHeroSvg } from './icons.js';
+import { icon, logoMarkSvg, wiggleHeroSvg, wiggleBrandLockupHtml } from './icons.js';
 import { esc, renderTranscriptBlocks } from './markdown.js';
 import { renderExplorerBody, renderLocalBrowserSitesHtml, renderLocalBrowserHomeHtml } from './explorer.js';
 import { renderSettingsOverlay, renderSettingsNav, renderSettingsContentInner, renderModals } from './overlays.js';
+import {
+  prefersReducedMotion,
+  spawnExitGhost,
+  playEnterMorph,
+  playBackdropEnter,
+  recordTriggerOrigin,
+  applyOriginToMenu,
+  morphPillGroup,
+  captureFlipGroup,
+  playFlipGroup,
+  staggerReveal,
+  playThemeMorph,
+} from './motion.js';
 
 let currentState = null;
-let localPop = { threadMenu: false, manageMenu: false, localMenu: false, effortMenu: false, bellMenu: false, accountMenu: false, homeBranchMenu: false, contextMenu: false };
+let localPop = { threadMenu: false, manageMenu: false, localMenu: false, effortMenu: false, bellMenu: false, accountMenu: false, homeBranchMenu: false, contextMenu: false, cmdk: false };
+let cmdkQuery = '';
+let cmdkIdx = 0;
 let transcriptPinnedBottom = true;
 let settingsSearchQuery = '';
 let sidebarSearchOpen = false;
@@ -24,6 +39,12 @@ let lastIsHome = null;
 let lastTranscriptSessionId = -1;
 let lastTranscriptItemCount = 0;
 let programmaticScrollUntil = 0;
+let isPatchingDom = false;
+let lastSyncedComposer = '';
+let prevModalKey = '';
+let prevThemeLight = null;
+let suppressNativeUntil = 0;
+const prevPopMap = new Map();
 const localBrowser = {
   url: '',
   input: '',
@@ -40,12 +61,12 @@ function syncNativeBrowserBounds(s) {
     s.projectPickerOpen ||
     s.helpModalOpen ||
     s.modelPickerOpen ||
-    s.pendingPermission ||
-    s.pendingQuestion
+    s.permissionPending
   );
+  const overlayFading = Date.now() < suppressNativeUntil;
   const stage = document.getElementById('local-browser-stage');
   let payload = { visible: false, x: 0, y: 0, w: 0, h: 0 };
-  if (s && s.auxOpen && s.rightTab === 0 && !hasModal && !anyPop && localBrowser.url && stage) {
+  if (!window.__wiggleSplashActive && !overlayFading && s && s.auxOpen && s.rightTab === 0 && !hasModal && !anyPop && localBrowser.url && stage) {
     const r = stage.getBoundingClientRect();
     const rightPanel = document.getElementById('right-explorer-el');
     const panelRect = rightPanel ? rightPanel.getBoundingClientRect() : r;
@@ -196,7 +217,80 @@ const shellCmdHistory = [];
 let shellCmdIdx = 0;
 
 function closeMenus() {
-  localPop = { threadMenu: false, manageMenu: false, localMenu: false, effortMenu: false, bellMenu: false, accountMenu: false, homeBranchMenu: false, contextMenu: false };
+  localPop = { threadMenu: false, manageMenu: false, localMenu: false, effortMenu: false, bellMenu: false, accountMenu: false, homeBranchMenu: false, contextMenu: false, cmdk: false };
+}
+
+function buildCmdkItems(s, query = '') {
+  if (!s) return [];
+  const items = [
+    { group: 'Actions', id: 'act:new-chat', label: 'New chat session', ico: 'pencil', kbd: 'Ctrl+N', run: () => callRust('new_session') },
+    { group: 'Actions', id: 'act:browser', label: 'Open Local Browser & Google Search', ico: 'globe', kbd: 'Panel', run: () => { if (!s.auxOpen) callRust('toggle_aux_panel'); callRust('select_right_tab', [0]); } },
+    { group: 'Actions', id: 'act:files', label: 'Open Workspace Files', ico: 'folder', kbd: 'Panel', run: () => { if (!s.auxOpen) callRust('toggle_aux_panel'); callRust('select_right_tab', [1]); } },
+    { group: 'Actions', id: 'act:terminal', label: 'Open Interactive Terminal', ico: 'terminal', kbd: 'Panel', run: () => { if (!s.auxOpen) callRust('toggle_aux_panel'); callRust('select_right_tab', [2]); } },
+    { group: 'Actions', id: 'act:changes', label: 'Open Git Changes & Diff', ico: 'gitBranch', kbd: 'Panel', run: () => { if (!s.auxOpen) callRust('toggle_aux_panel'); callRust('select_right_tab', [3]); } },
+    { group: 'Actions', id: 'act:theme', label: s.isLight ? 'Switch to Obsidian Dark theme' : 'Switch to Porcelain Light theme', ico: s.isLight ? 'moon' : 'sun', kbd: 'Theme', run: () => callRust('select_palette', [s.isLight ? 'wiggle' : 'wiggle-light']) },
+    { group: 'Actions', id: 'act:project', label: 'Switch workspace folder...', ico: 'folderOpen', kbd: 'Ctrl+O', run: () => setProp('projectPickerOpen', true) },
+    { group: 'Actions', id: 'act:compact', label: 'Compact conversation context', ico: 'sparkles', kbd: '/compact', run: () => callRust('compact_context') },
+    { group: 'Actions', id: 'act:settings', label: 'Open Settings', ico: 'settings', kbd: 'Prefs', run: () => setProp('settingsOpen', true) },
+    { group: 'Actions', id: 'act:replay-splash', label: 'Replay startup splash screen', ico: 'sparkles', kbd: 'Intro', run: () => { if (typeof window.__wigglePlaySplash === 'function') window.__wigglePlaySplash({ replay: true }); } },
+    { group: 'Actions', id: 'act:restart', label: 'Restart Wiggle Engine', ico: 'refreshCw', kbd: 'ACP', run: () => callRust('restart_engine') },
+  ];
+  for (const sess of (s.sessions || []).slice(0, 12)) {
+    items.push({
+      group: 'Chats',
+      id: `sess:${sess.id}`,
+      label: sess.name || 'Untitled session',
+      sub: sess.cwd || '',
+      ico: sess.running ? 'zap' : 'messageSquare',
+      kbd: sess.active ? 'Active' : '',
+      run: () => callRust('select_session', [sess.id]),
+    });
+  }
+  for (const m of (s.models || []).slice(0, 20)) {
+    items.push({
+      group: 'Models',
+      id: `model:${m.value}`,
+      label: m.label || m.value,
+      sub: m.description || 'Model',
+      ico: 'sparkles',
+      kbd: m.selected ? 'Active' : '',
+      run: () => callRust('select_model', [m.value]),
+    });
+  }
+  const q = query.trim().toLowerCase();
+  if (!q) return items.slice(0, 14);
+  return items.filter((it) => `${it.label} ${it.sub || ''} ${it.group}`.toLowerCase().includes(q)).slice(0, 18);
+}
+
+function renderCmdkListHtml(s) {
+  const items = buildCmdkItems(s, cmdkQuery);
+  if (cmdkIdx >= items.length) cmdkIdx = Math.max(0, items.length - 1);
+  let lastGroup = '';
+  const listHtml = items.map((it, idx) => {
+    const grp = it.group !== lastGroup ? `<div class="cmdk-group-label">${esc(it.group)}</div>` : '';
+    lastGroup = it.group;
+    return `${grp}<button type="button" class="cmdk-item${idx === cmdkIdx ? ' is-selected' : ''}" data-action="run-cmdk" data-idx="${idx}">
+      <span class="cmdk-item-ico">${icon(it.ico)}</span>
+      <span class="cmdk-item-label">${esc(it.label)}</span>
+      ${it.sub ? `<span class="cmdk-item-sub">${esc(it.sub)}</span>` : ''}
+      ${it.kbd ? `<kbd class="wiggle-kbd cmdk-item-kbd">${esc(it.kbd)}</kbd>` : ''}
+    </button>`;
+  }).join('');
+  return listHtml || '<div class="explorer-empty" style="padding:20px">No matching commands, chats, or models.</div>';
+}
+
+function renderCmdkModal(s) {
+  if (!localPop.cmdk || !s) return '';
+  return `<div class="modal-backdrop" data-action="close-modals">
+    <div id="wiggle-cmdk" class="modal modal-panel cmdk-panel">
+      <div class="cmdk-head">
+        <span class="cmdk-search-ico">${icon('search')}</span>
+        <input id="cmdk-search-input" class="cmdk-input" type="text" placeholder="Type a command, switch model, or jump to a chat..." value="${esc(cmdkQuery)}" autocomplete="off" spellcheck="false" />
+        <kbd class="wiggle-kbd">Esc</kbd>
+      </div>
+      <div id="cmdk-list" class="cmdk-list">${renderCmdkListHtml(s)}</div>
+    </div>
+  </div>`;
 }
 
 export function ipc(type, payload = {}) {
@@ -277,7 +371,7 @@ function syncFooterInPlace(existing, nextNode) {
   const curFork = curFooter.querySelector('.msg-fork');
   const nextFork = nextFooter.querySelector('.msg-fork');
   if (curFork && nextFork) {
-    for (const attr of ['data-msg-idx', 'data-id']) {
+    for (const attr of ['data-msg-idx', 'data-turn', 'data-id']) {
       const v = nextFork.getAttribute(attr);
       if (v !== null && curFork.getAttribute(attr) !== v) {
         curFork.setAttribute(attr, v);
@@ -565,7 +659,7 @@ function updateStreamingArticleInPlace(existing, nextNode, isBusy) {
   }
 }
 
-function patchTranscriptBlocks(container, blocks, isBusy = false) {
+function patchTranscriptBlocks(container, blocks, isBusy = false, animateNew = false) {
   if (!container) return;
   const tpl = document.createElement('template');
   while (container.children.length > blocks.length) {
@@ -606,6 +700,42 @@ function patchTranscriptBlocks(container, blocks, isBusy = false) {
       continue;
     }
 
+    if (
+      existing &&
+      existing.classList.contains('acts') &&
+      nextNode.classList.contains('acts')
+    ) {
+      existing._rawHtml = html;
+      existing.className = nextNode.className;
+      const curList = existing.querySelector('.acts-list');
+      const nextList = nextNode.querySelector('.acts-list');
+      const curHead = existing.querySelector('.acts-head-row');
+      const nextHead = nextNode.querySelector('.acts-head-row');
+      if (curHead && nextHead && curHead.innerHTML !== nextHead.innerHTML) {
+        const curSpin = curHead.querySelector('.agent-spinner');
+        const nextSpin = nextHead.querySelector('.agent-spinner');
+        if (curSpin && nextSpin) {
+          const curLabel = curHead.querySelector('.acts-label');
+          const nextLabel = nextHead.querySelector('.acts-label');
+          if (curLabel && nextLabel && curLabel.textContent !== nextLabel.textContent) {
+            curLabel.textContent = nextLabel.textContent;
+          }
+        } else {
+          curHead.innerHTML = nextHead.innerHTML;
+        }
+      }
+      if (curList && nextList) {
+        if (curList.innerHTML !== nextList.innerHTML) {
+          curList.innerHTML = nextList.innerHTML;
+        }
+      } else if (!curList && nextList) {
+        existing.appendChild(nextList);
+      } else if (curList && !nextList) {
+        curList.remove();
+      }
+      continue;
+    }
+
     nextNode._rawHtml = html;
     if (existing) {
       if (existing._streamState && existing._streamState.rafId) {
@@ -614,6 +744,9 @@ function patchTranscriptBlocks(container, blocks, isBusy = false) {
       container.replaceChild(nextNode, existing);
     } else {
       container.appendChild(nextNode);
+      if (animateNew) {
+        playEnterMorph(nextNode, 'msg');
+      }
       if (isBusy && isLastAssistant) {
         const liveProse = nextNode.querySelector('.prose');
         const targetProse = liveProse ? liveProse.cloneNode(true) : null;
@@ -634,9 +767,15 @@ function patchTranscriptBlocks(container, blocks, isBusy = false) {
 function patchRegion(id, html) {
   const el = document.getElementById(id);
   if (!el) return false;
-  if (el.innerHTML === html) return false;
+  if (el._lastHtml === html || el.innerHTML === html) return false;
   const focus = el.contains(document.activeElement) ? captureFocus() : null;
-  el.innerHTML = html;
+  isPatchingDom = true;
+  try {
+    el.innerHTML = html;
+    el._lastHtml = html;
+  } finally {
+    isPatchingDom = false;
+  }
   if (focus) restoreFocus(focus);
   return true;
 }
@@ -653,85 +792,82 @@ function renderContextRingSvg(percent = 0) {
   </svg>`;
 }
 
+function getHubClockInfo() {
+  const now = new Date();
+  const h24 = now.getHours();
+  const period = h24 < 5 ? 'night' : h24 < 12 ? 'morning' : h24 < 17 ? 'afternoon' : 'evening';
+  const h12 = h24 % 12 || 12;
+  const mins = String(now.getMinutes()).padStart(2, '0');
+  const meridiem = h24 >= 12 ? 'PM' : 'AM';
+  return { hm: `${h12}:${mins}`, meridiem, period };
+}
+
 function patchTopBar(s) {
   const slot = document.getElementById('topbar-slot');
   if (!slot) return;
   if (!document.getElementById('tb-leading-slot')) {
-    slot.innerHTML = `<header class="shell-tab-row" data-drag-strip="1">
-      <div id="tb-leading-slot" class="shell-tab-leading" style="display:flex;align-items:center;gap:6px;padding-left:10px;-webkit-app-region:no-drag"></div>
-      <div id="tb-center-slot" class="tabbar" data-drag-strip="1" style="border-bottom:0"></div>
-      <div id="tb-controls-slot" class="panel-layout-controls" style="-webkit-app-region:no-drag"></div>
-      <div id="tb-tabs-slot" class="shell-tool-tabs" style="-webkit-app-region:no-drag"></div>
-      <div id="tb-win-slot" class="window-controls" style="-webkit-app-region:no-drag"></div>
+    slot.innerHTML = `<header class="studio-topbar" data-drag-strip="1">
+      <div id="tb-leading-slot" class="studio-topbar-left"></div>
+      <div id="tb-center-slot" style="display:flex;justify-content:center;min-width:0"></div>
+      <div id="tb-right-slot" class="studio-topbar-right">
+        <div id="tb-controls-slot" style="display:inline-flex;align-items:center;gap:6px"></div>
+        <div id="tb-win-slot" class="window-controls"></div>
+      </div>
     </header>`;
   }
 
-  const codeMode = (s.codeChatMode ?? 0) === 0;
   const openTabs = s.openTabs || [];
-  const rightTabMeta = {
-    6: { label: 'New tab', icon: 'plus', badge: '' },
-    0: { label: 'Local browser', icon: 'globe', badge: '' },
-    1: { label: 'Files', icon: 'folder', badge: '' },
-    2: { label: 'Terminal', icon: 'terminal', badge: '' },
-    3: { label: 'Changes', icon: 'gitBranch', badge: (s.changedFiles || []).length ? String(s.changedFiles.length) : '' },
-    4: { label: 'Usage', icon: 'barChart', badge: '' },
-    5: { label: 'Artifacts', icon: 'fileText', badge: '' },
-  };
-  const rightTabs = (s.rightTabs && s.rightTabs.length
-    ? s.rightTabs
-    : [{ id: 6, label: 'New tab', badge: '' }]
-  ).map((rt) => {
-    const meta = rightTabMeta[rt.id] || rightTabMeta[6];
-    return {
-      ...rt,
-      label: rt.label || meta.label,
-      icon: meta.icon,
-      badge: rt.badge || meta.badge,
-    };
-  });
+  const activeTab = openTabs.find((t) => t.active) || {};
 
-  patchRegion('tb-leading-slot', `${(!s.sidebarOpen || s.settingsOpen) ? `<button type="button" class="shell-nav-button" style="width:30px;height:30px" data-action="toggle-sidebar" title="${s.settingsOpen ? 'Return to sidebar workspace' : 'Show sidebar (Ctrl+B)'}">${icon('panelLeft')}</button>` : ''}
-    <div class="shell-history">
-      <button type="button" class="shell-nav-button" data-action="nav-back" ${s.canGoBack ? '' : 'disabled'} title="Back">${icon('arrowLeft')}</button>
-      <button type="button" class="shell-nav-button" data-action="nav-forward" ${s.canGoForward ? '' : 'disabled'} title="Forward">${icon('arrowRight')}</button>
-    </div>
-    <div class="segmented-control" style="padding:2px;min-height:28px">
-      <button type="button" class="theme-option${codeMode ? ' on' : ''}" style="height:22px;padding:0 9px;border-radius:6px;font-size:var(--font-size-ui)" data-action="set-code-chat" data-val="0">Code</button>
-      <button type="button" class="theme-option${!codeMode ? ' on' : ''}" style="height:22px;padding:0 9px;border-radius:6px;font-size:var(--font-size-ui)" data-action="set-code-chat" data-val="1">Chat</button>
-    </div>`);
-
-  patchRegion('tb-center-slot', `<div style="position:relative;display:inline-flex;align-items:center;gap:6px;-webkit-app-region:no-drag">
-      <button type="button" class="picker-trigger" style="border-color:transparent;background:transparent;color:var(--text);font-weight:500" data-action="toggle-thread-menu">
-        <span style="max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.activeName)}</span>
+  patchRegion('tb-leading-slot', `<button type="button" class="studio-brand-pill" data-action="go-home" title="Wiggle Studio Home" aria-label="Wiggle Studio Home">
+      ${wiggleBrandLockupHtml(19)}
+    </button>
+    <button type="button" class="icon-button quiet" data-action="nav-back" ${s.canGoBack ? '' : 'disabled'} title="Back">${icon('arrowLeft')}</button>
+    <button type="button" class="icon-button quiet" data-action="nav-forward" ${s.canGoForward ? '' : 'disabled'} title="Forward">${icon('arrowRight')}</button>
+    <button type="button" class="studio-breadcrumb-pill" data-action="pick-project" title="${esc(s.workspaceFull || s.workspace)} · Switch workspace">
+      ${icon('folderOpen')}
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.workspace || 'Workspace')}</span>
+      ${s.branch ? `<span class="crumb-sep">/</span><span class="crumb-branch">${esc(s.branch)}</span>` : ''}
+    </button>
+    <div style="position:relative">
+      <button type="button" class="studio-session-pill" data-action="toggle-thread-menu" title="Open sessions & tabs">
+        <span class="studio-status-dot${s.isBusy || activeTab.running ? ' busy' : ''}"></span>
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(s.activeName || 'New thread')}</span>
         ${icon('chevronDown')}
       </button>
-      ${localPop.threadMenu ? `<div class="header-menu" style="top:calc(100% + 4px);left:0;right:auto;min-width:250px">
-        <div class="header-menu-label">Open tabs (${openTabs.length})</div>
+      ${localPop.threadMenu ? `<div class="header-menu" data-pop-key="threadMenu" style="top:calc(100% + 6px);left:0;right:auto;min-width:260px">
+        <div class="header-menu-label">Open threads (${openTabs.length})</div>
         ${openTabs.map((t) => `<div style="display:flex;align-items:center">
           <button type="button" class="header-menu-item" style="flex:1" data-action="select-tab" data-id="${t.sessionId}">
             ${t.running ? '<span class="threads-row-dot running"></span>' : t.unread ? '<span class="threads-row-dot" style="background:var(--ok,#4ade80)"></span>' : t.hasBranch ? icon('gitFork') : ''}
             <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(t.title)}</span>
             ${t.active ? `<span class="header-menu-check">${icon('check')}</span>` : ''}
           </button>
-          <button type="button" class="icon-button" data-action="close-tab" data-id="${t.sessionId}">${icon('x')}</button>
+          <button type="button" class="icon-button quiet" data-action="close-tab" data-id="${t.sessionId}">${icon('x')}</button>
         </div>`).join('')}
         <div class="header-menu-sep"></div>
-        <button type="button" class="header-menu-item" data-action="new-tab">${icon('plus')} <span>New tab</span></button>
+        <button type="button" class="header-menu-item" data-action="new-tab">${icon('plus')} <span>New thread tab</span></button>
       </div>` : ''}
-    </div>
-    <div class="threadbar-title" data-drag-strip="1" style="height:100%"></div>`);
+    </div>`);
 
-  patchRegion('tb-controls-slot', `<button type="button" class="icon-button" aria-pressed="${s.auxOpen && s.rightTab === 3 ? 'true' : 'false'}" data-action="switch-right-tab" data-id="3" aria-label="Changes panel" title="Changes">${icon('fileDiff')}</button>
-    <button type="button" class="icon-button" aria-pressed="${s.auxOpen && s.rightTab === 2 ? 'true' : 'false'}" data-action="switch-right-tab" data-id="2" aria-label="Terminal panel" title="Terminal">${icon('terminal')}</button>
-    <button type="button" class="icon-button" aria-pressed="${s.auxOpen && s.rightTab === 1 ? 'true' : 'false'}" data-action="switch-right-tab" data-id="1" aria-label="Files panel" title="Files">${icon('files')}</button>
-    <button type="button" class="icon-button" aria-pressed="${s.auxOpen ? 'true' : 'false'}" data-action="toggle-aux" aria-label="Toggle workbench" title="Toggle workbench">${icon('panelRight')}</button>
+  patchRegion('tb-center-slot', `<button type="button" class="studio-omni-btn" data-action="toggle-cmdk" title="Command Palette (Ctrl+K)">
+      ${icon('search')}
+      <span>Search chats, files, models &amp; commands...</span>
+      <kbd class="wiggle-kbd">Ctrl K</kbd>
+    </button>`);
+
+  const codeMode = (s.codeChatMode ?? 0) === 0;
+  patchRegion('tb-controls-slot', `<div class="mode-pills" title="Agent mode">
+      <button type="button" class="mode-pill${codeMode ? ' active' : ''}" data-action="set-code-chat" data-val="0">Code</button>
+      <button type="button" class="mode-pill${!codeMode ? ' active' : ''}" data-action="set-code-chat" data-val="1">Chat</button>
+    </div>
     <div style="position:relative">
-      <button type="button" class="picker-trigger" style="height:28px" data-action="toggle-manage-menu">
-        <span>Manage</span>
+      <button type="button" class="studio-session-pill" data-action="toggle-manage-menu" title="Session & engine actions">
+        <span>Actions</span>
         ${icon('chevronDown')}
       </button>
-      ${localPop.manageMenu ? `<div class="header-menu" style="top:calc(100% + 4px);right:0;min-width:200px">
-        <button type="button" class="header-menu-item" data-action="fork-session">${icon('gitFork')} <span>Fork session</span></button>
+      ${localPop.manageMenu ? `<div class="header-menu" data-pop-key="manageMenu" style="top:calc(100% + 6px);right:0;min-width:210px">
+        <button type="button" class="header-menu-item" data-action="fork-session">${icon('gitFork')} <span>Fork thread</span></button>
         <button type="button" class="header-menu-item" data-action="compact-context">${icon('sparkles')} <span>Compact context</span></button>
         <button type="button" class="header-menu-item" data-action="run-review">${icon('fileDiff')} <span>Run code review</span></button>
         <div class="header-menu-sep"></div>
@@ -740,71 +876,112 @@ function patchTopBar(s) {
       </div>` : ''}
     </div>`);
 
-  const tabsSlot = document.getElementById('tb-tabs-slot');
-  if (tabsSlot) {
-    const showTabs = Boolean(s.auxOpen && !s.settingsOpen);
-    tabsSlot.style.display = showTabs ? 'flex' : 'none';
-    if (showTabs) {
-      patchRegion('tb-tabs-slot', `<div class="explorer-header">
-        <div class="explorer-tabs">
-          ${rightTabs.map((rt) => `<div class="panel-tab${s.rightTab === rt.id ? ' active' : ''}">
-            <button type="button" class="explorer-tab${s.rightTab === rt.id ? ' active' : ''}" data-action="switch-right-tab" data-id="${rt.id}" aria-label="${esc(rt.label)}" title="${esc(rt.label)}">
-              ${rt.id !== 6 ? `<span class="explorer-tab-icon">${icon(rt.icon)}</span>` : ''}
-              <span class="explorer-tab-label">${esc(rt.label)}</span>
-              ${rt.badge ? `<span class="explorer-tab-count">${rt.badge}</span>` : ''}
-              <span class="explorer-tab-close" role="button" tabindex="-1" data-action="close-right-tab" data-id="${rt.id}" aria-label="Close ${esc(rt.label)}" title="Close tab" onclick="event.stopPropagation()">${icon('x')}</span>
-            </button>
-          </div>`).join('')}
-          <button type="button" class="explorer-tab-add" data-action="switch-right-tab" data-id="6" aria-label="New tab" title="New tab">${icon('plus')}</button>
-        </div>
-      </div>`);
-    }
-  }
-
-  patchRegion('tb-win-slot', `<button type="button" class="window-control" data-action="win-min" title="Minimize">${icon('winMin')}</button>
-    <button type="button" class="window-control" data-action="win-max" title="${s.isMaximized ? 'Restore' : 'Maximize'}">${icon(s.isMaximized ? 'winRestore' : 'winMax')}</button>
-    <button type="button" class="window-control window-control-close" data-action="win-close" title="Close">${icon('winClose')}</button>`);
+  patchRegion('tb-win-slot', `<button type="button" class="window-control window-control-min" data-action="win-min" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2.6 6h6.8"/></svg></button>
+    <button type="button" class="window-control window-control-max" data-action="win-max" title="${s.isMaximized ? 'Restore' : 'Maximize'}" aria-label="${s.isMaximized ? 'Restore' : 'Maximize'}"><svg viewBox="0 0 12 12" fill="currentColor"><path d="M3.2 8.8V4.6l4.2 4.2H3.2zm5.6-5.6v4.2L4.6 3.2h4.2z"/></svg></button>
+    <button type="button" class="window-control window-control-close" data-action="win-close" title="Close" aria-label="Close"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.2 3.2l5.6 5.6M8.8 3.2L3.2 8.8"/></svg></button>`);
 }
 
-function renderRail() {
-  return '';
+function renderRail(s) {
+  const isHomeActive = !s.settingsOpen && (!s.items || s.items.length === 0);
+  const diffCount = (s.changedFiles || []).length;
+  const unread = s.unreadCount || 0;
+  const dockTools = [
+    { id: 0, ico: 'globe', label: 'Local Browser', badge: '' },
+    { id: 1, ico: 'files', label: 'Files Explorer', badge: '' },
+    { id: 2, ico: 'terminal', label: 'Interactive Terminal', badge: '' },
+    { id: 3, ico: 'fileDiff', label: 'Changes & Git Diff', badge: diffCount ? (diffCount > 99 ? '99+' : String(diffCount)) : '' },
+    { id: 4, ico: 'barChart', label: 'Usage & Quota', badge: '' },
+    { id: 5, ico: 'bookOpen', label: 'Workspace Skills', badge: '' },
+  ];
+  return `<aside class="studio-dock" aria-label="Activity dock">
+    <div class="studio-dock-group" data-morph-group="dock-top">
+      <button type="button" class="studio-dock-btn${isHomeActive ? ' is-active' : ''}" data-action="go-home" title="Studio Home">${icon('home')}</button>
+      <button type="button" class="studio-dock-btn${s.sidebarOpen && !s.settingsOpen ? ' is-active' : ''}" data-action="toggle-sidebar" title="Toggle Threads Drawer (Ctrl+B)">${icon('panelLeft')}</button>
+      <div class="studio-dock-sep"></div>
+      ${dockTools.map((t) => {
+        const active = Boolean(s.auxOpen && !s.settingsOpen && s.rightTab === t.id);
+        return `<button type="button" class="studio-dock-btn${active ? ' is-active' : ''}" data-action="switch-right-tab" data-dock-toggle="1" data-id="${t.id}" title="${t.label}" aria-label="${t.label}">
+          ${icon(t.ico)}
+          ${t.badge ? `<span class="studio-dock-badge">${t.badge}</span>` : ''}
+        </button>`;
+      }).join('')}
+    </div>
+    <div class="studio-dock-group">
+      <button type="button" class="studio-dock-btn" data-action="toggle-theme" title="${s.isLight ? 'Switch to Dark Studio theme' : 'Switch to Alabaster Light theme'}">${icon(s.isLight ? 'moon' : 'sun')}</button>
+      <div style="position:relative">
+        <button type="button" class="studio-dock-btn${localPop.bellMenu ? ' is-active' : ''}" data-action="toggle-bell" title="Notifications (${unread} unread)">
+          ${icon('bell')}
+          ${unread > 0 ? `<span class="studio-dock-badge">${unread > 9 ? '9+' : unread}</span>` : ''}
+        </button>
+        ${localPop.bellMenu ? `<div class="header-menu" data-pop-key="bellMenu" style="left:calc(100% + 10px);right:auto;bottom:0;top:auto;min-width:290px;max-height:360px;overflow-y:auto">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px">
+            <span class="header-menu-label" style="padding:0">Notifications</span>
+            <div style="display:flex;gap:6px">
+              ${(s.notifications || []).length ? `<button type="button" class="btn" style="min-height:20px;margin:0;padding:0 6px;font-size:var(--font-size-caption)" data-action="clear-notifications">Clear</button>` : ''}
+              <button type="button" class="btn" style="min-height:20px;margin:0;padding:0 6px;font-size:var(--font-size-caption)" data-action="open-settings-sec" data-sec="1">Settings</button>
+            </div>
+          </div>
+          <div class="header-menu-note">${esc(s.engineInfo)} · ${esc(s.status)}</div>
+          ${(s.notifications || []).slice(0, 8).map((n) => `<div style="padding:6px 8px;border-top:1px solid var(--border);font-size:var(--font-size-ui)">
+            <div style="display:flex;justify-content:space-between;gap:6px;font-weight:500;color:${n.kind === 'error' ? 'var(--danger-text)' : 'var(--text)'}">
+              <span>${esc(n.title)}</span>
+              <span style="font-size:var(--font-size-caption);color:var(--faint)">${esc(n.time)}</span>
+            </div>
+            <div style="font-size:var(--font-size-label);color:var(--muted);margin-top:2px">${esc(n.detail)}</div>
+          </div>`).join('') || (s.notice
+            ? `<div style="padding:6px 8px;font-size:var(--font-size-ui);color:${s.noticeIsError ? 'var(--danger-text)' : 'var(--text)'}">${esc(s.notice)}</div>`
+            : '<div style="padding:8px;font-size:var(--font-size-label);color:var(--faint)">No notifications yet.</div>')}
+        </div>` : ''}
+      </div>
+      <button id="sb-settings-btn" type="button" class="studio-dock-btn${s.settingsOpen ? ' is-active' : ''}" data-action="open-settings" title="Settings">${icon('settings')}</button>
+      <button id="sb-help-btn" type="button" class="studio-dock-btn${s.helpModalOpen ? ' is-active' : ''}" data-action="open-help" title="Help &amp; Shortcuts">${icon('helpCircle')}</button>
+      <div style="position:relative">
+        <button type="button" class="studio-avatar-btn" data-action="toggle-account-menu" title="Account &amp; Quota (${(s.usageRemaining >= 0 ? s.usageRemaining : 100)}% remaining)">TW</button>
+        ${localPop.accountMenu ? `<div class="header-menu" data-pop-key="accountMenu" style="left:calc(100% + 10px);right:auto;bottom:0;top:auto;min-width:240px">
+          <div style="padding:8px 10px">
+            <div style="font-weight:600;font-size:var(--font-size-ui)">${esc(s.gitAuthor || 'Local Workspace User')}</div>
+            <div style="font-size:var(--font-size-label);color:var(--muted);margin-top:2px">Quota: ${s.usageRemaining >= 0 ? s.usageRemaining + '%' : 'Unlimited'} · Streak: ${s.streakDays || 0}d · Today: ${esc(s.dailyHoursLabel)}</div>
+          </div>
+          <div class="header-menu-sep"></div>
+          <button type="button" class="header-menu-item" data-action="open-settings-sec" data-sec="2">${icon('user')} <span>Account &amp; Identity</span></button>
+          <button type="button" class="header-menu-item" data-action="open-settings-sec" data-sec="4">${icon('barChart')} <span>Usage &amp; Quota</span></button>
+          <button type="button" class="header-menu-item" data-action="open-settings-sec" data-sec="5">${icon('creditCard')} <span>Billing &amp; Plan</span></button>
+        </div>` : ''}
+      </div>
+    </div>
+  </aside>`;
 }
 
 function patchSidebar(s) {
   const container = document.getElementById('left-sidebar-content');
   if (!container) return;
   if (!document.getElementById('sb-projects-slot')) {
-    container.innerHTML = `<div id="sb-brand-slot" class="project-sidebar-brand">
-        <div class="project-sidebar-wordmark-row">
-          ${logoMarkSvg(16)}
-          <span class="project-sidebar-wordmark-text">Wiggle</span>
-        </div>
-        <button type="button" class="icon-button quiet sidebar-search-button" data-action="toggle-sidebar-search" aria-label="Search chats" title="Search chats (Ctrl+K)">${icon('search')}</button>
-        <button type="button" class="icon-button quiet sidebar-search-button" data-action="toggle-sidebar" aria-label="Collapse sidebar" title="Collapse sidebar (Ctrl+B)">${icon('panelLeft')}</button>
+    container.innerHTML = `<div class="studio-drawer-head">
+        <span class="studio-drawer-title">Workspaces</span>
+        <button type="button" class="icon-button quiet" data-action="pick-project" title="Add or switch folder">${icon('folderPlus')}</button>
+        <button type="button" class="icon-button quiet" data-action="toggle-sidebar-search" title="Filter threads">${icon('search')}</button>
+        <button type="button" class="icon-button quiet" data-action="toggle-sidebar" title="Hide drawer (Ctrl+B)">${icon('x')}</button>
       </div>
       <div id="sb-search-slot"></div>
-      <div id="sb-quick-slot" class="sidebar-quick-actions">
-        <button type="button" class="sidebar-quick-btn" data-action="new-session">${icon('pencil')} <span>New chat</span></button>
-        <button type="button" class="sidebar-quick-btn" data-action="pick-project">${icon('folderPlus')} <span>New project</span></button>
-        <button type="button" class="sidebar-quick-btn" data-action="switch-right-tab" data-id="4">${icon('clock')} <span>Daily hours</span> <span id="sb-daily-pill" class="sidebar-balance-value daily-pill"></span></button>
-        <button type="button" class="sidebar-quick-btn" data-action="switch-right-tab" data-id="5">${icon('layoutGrid')} <span>Commands & Skills</span></button>
+      <button type="button" class="studio-new-thread-btn" data-action="new-session">
+        ${icon('plus')}
+        <span>New thread</span>
+        <kbd class="wiggle-kbd" style="margin-left:auto;background:rgba(0,0,0,0.08);border-color:rgba(0,0,0,0.16);color:inherit">Ctrl N</kbd>
+      </button>
+      <div class="studio-drawer-scroll">
+        <div id="sb-projects-slot"></div>
       </div>
-      <div class="project-sidebar-scroll">
-        <div class="sidebar-section-label">Projects</div>
-        <div id="sb-projects-slot" class="project-sidebar-list"></div>
-      </div>
-      <div id="sb-footer-slot" class="sidebar-footer"></div>
-      <div id="sb-utility-slot" class="sidebar-utility-bar"></div>`;
-  }
-
-  const dailyPill = document.getElementById('sb-daily-pill');
-  if (dailyPill && dailyPill.textContent !== (s.dailyHoursLabel || '')) {
-    dailyPill.textContent = s.dailyHoursLabel || '';
+      <div id="sb-footer-slot" class="studio-drawer-foot">
+        <span style="display:inline-flex;align-items:center;gap:4px;color:var(--warn)">${icon('flame')} <strong id="sb-streak-days">0</strong>d</span>
+        <span style="color:var(--faint)">·</span>
+        <span id="sb-quota-text" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+        <button id="sb-pause-btn" type="button" class="sidebar-mini-btn" data-action="toggle-session-pause"></button>
+      </div>`;
   }
 
   const showSearch = sidebarSearchOpen || Boolean((s.query || '').trim());
-  patchRegion('sb-search-slot', showSearch ? `<div style="padding:0 12px 6px">
-    <input id="sidebar-query-input" class="control-input" placeholder="Search chats..." value="${esc(s.query)}" style="height:28px;border:1px solid var(--border);background:var(--surface-2);font-size:var(--font-size-ui)" />
+  patchRegion('sb-search-slot', showSearch ? `<div style="padding:0 10px 8px">
+    <input id="sidebar-query-input" class="control-input" placeholder="Filter threads..." value="${esc(s.query)}" style="width:100%;height:28px;font-size:var(--font-size-ui)" />
   </div>` : '');
 
   const sessions = s.sessions || [];
@@ -819,7 +996,7 @@ function patchSidebar(s) {
         ${icon('folder')}
         <span class="proj-title">${esc(proj.name)}</span>
         <span class="sidebar-project-actions">
-          <button type="button" class="sidebar-mini-btn" data-action="new-chat-project" data-path="${esc(proj.path)}" title="New chat in ${esc(proj.name)}" onclick="event.stopPropagation()">${icon('plus')}</button>
+          <button type="button" class="sidebar-mini-btn" data-action="new-chat-project" data-path="${esc(proj.path)}" title="New thread in ${esc(proj.name)}">${icon('plus')}</button>
         </span>
       </div>
       ${proj.expanded ? pSessions.map((sess) => {
@@ -831,7 +1008,7 @@ function patchSidebar(s) {
         return `<div class="sidebar-thread${sess.active ? ' active' : ''}${sess.unread ? ' unread' : ''}" role="button" tabindex="0" aria-label="${esc(sess.name)}" data-action="select-session" data-id="${sess.id}">
           ${sess.running ? '<span class="threads-row-dot running"></span>' : sess.hasBranch ? `<span class="thread-fork-ico">${icon('gitFork')}</span>` : ''}
           <span class="sidebar-thread-title">${esc(sess.name)}</span>
-          <span class="sidebar-thread-actions" onclick="event.stopPropagation()">
+          <span class="sidebar-thread-actions">
             <button type="button" class="sidebar-mini-btn" data-action="begin-rename" data-id="${sess.id}" title="Rename">${icon('pencil')}</button>
             <button type="button" class="sidebar-mini-btn" data-action="archive-session" data-id="${sess.id}" title="Archive">${icon('archive')}</button>
             <button type="button" class="sidebar-mini-btn" data-action="delete-session" data-id="${sess.id}" title="Delete">${icon('x')}</button>
@@ -841,21 +1018,14 @@ function patchSidebar(s) {
     </div>`;
   }).join('');
 
-  patchRegion('sb-projects-slot', groupedHtml || '<div class="explorer-empty">No sessions yet.</div>');
+  patchRegion('sb-projects-slot', groupedHtml || '<div class="explorer-empty">No threads yet.</div>');
 
-  if (!document.getElementById('sb-quota-text')) {
-    patchRegion('sb-footer-slot', `<div id="sb-streak-slot" class="sidebar-streak-bar"></div>
-      <div class="sidebar-quota-row">
-        <span id="sb-quota-text"></span>
-        <button id="sb-pause-btn" type="button" class="sidebar-mini-btn" data-action="toggle-session-pause"></button>
-      </div>`);
+  const streakEl = document.getElementById('sb-streak-days');
+  if (streakEl && streakEl.textContent !== String(s.streakDays || 0)) {
+    streakEl.textContent = String(s.streakDays || 0);
   }
-  patchRegion('sb-streak-slot', `<span class="sidebar-streak-badge">${icon('flame')} ${s.streakDays || 0}</span>
-    <div class="sidebar-streak-days">
-      ${(s.weekDays || []).map((d) => `<span class="streak-day-pill${d.active ? ' on' : ''}">${esc(d.label.slice(0, 1))}</span>`).join('')}
-    </div>`);
   const quotaTextEl = document.getElementById('sb-quota-text');
-  const nextQuota = `Session quota · ${s.usageRemaining >= 0 ? s.usageRemaining + '%' : '∞'}`;
+  const nextQuota = `${s.dailyHoursLabel || '0m'} · ${s.usageRemaining >= 0 ? s.usageRemaining + '%' : '∞'}`;
   if (quotaTextEl && quotaTextEl.textContent !== nextQuota) quotaTextEl.textContent = nextQuota;
   const pauseBtn = document.getElementById('sb-pause-btn');
   if (pauseBtn) {
@@ -864,55 +1034,6 @@ function patchSidebar(s) {
     const nextIcon = icon(s.sessionPaused ? 'play' : 'pause');
     if (pauseBtn.innerHTML !== nextIcon) pauseBtn.innerHTML = nextIcon;
   }
-
-  if (!document.getElementById('sb-bell-slot')) {
-    patchRegion('sb-utility-slot', `<div id="sb-bell-slot" style="position:relative"></div>
-      <button id="sb-settings-btn" type="button" class="shell-nav-button sidebar-utility-btn" data-action="open-settings" title="Settings">${icon('settings')}</button>
-      <button id="sb-help-btn" type="button" class="shell-nav-button sidebar-utility-btn" data-action="open-help" title="Help & Shortcuts">${icon('helpCircle')}</button>
-      <div id="sb-account-slot" style="position:relative"></div>`);
-  }
-  const sbSettingsBtn = document.getElementById('sb-settings-btn');
-  if (sbSettingsBtn) sbSettingsBtn.setAttribute('aria-current', s.settingsOpen ? 'page' : 'false');
-  const sbHelpBtn = document.getElementById('sb-help-btn');
-  if (sbHelpBtn) sbHelpBtn.setAttribute('aria-current', s.helpModalOpen ? 'page' : 'false');
-
-  patchRegion('sb-bell-slot', `<button type="button" class="shell-nav-button sidebar-utility-btn" data-action="toggle-bell" title="Notifications (${s.unreadCount || 0} unread)">
-      ${icon('bell')}
-      ${(s.unreadCount || 0) > 0 ? `<span class="rail-unread-dot">${s.unreadCount > 9 ? '9+' : s.unreadCount}</span>` : ''}
-    </button>
-    ${localPop.bellMenu ? `<div class="header-menu" style="left:0;right:auto;bottom:calc(100% + 8px);top:auto;min-width:280px;max-height:360px;overflow-y:auto">
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 8px">
-        <span class="header-menu-label" style="padding:0">Notifications</span>
-        <div style="display:flex;gap:6px">
-          ${(s.notifications || []).length ? `<button type="button" class="btn" style="min-height:20px;margin:0;padding:0 6px;font-size:var(--font-size-caption)" data-action="clear-notifications">Clear</button>` : ''}
-          <button type="button" class="btn" style="min-height:20px;margin:0;padding:0 6px;font-size:var(--font-size-caption)" data-action="open-settings-sec" data-sec="1">Settings</button>
-        </div>
-      </div>
-      <div class="header-menu-note">${esc(s.engineInfo)} · ${esc(s.status)}</div>
-      ${(s.notifications || []).slice(0, 8).map((n) => `<div style="padding:6px 8px;border-top:1px solid var(--border);font-size:var(--font-size-ui)">
-        <div style="display:flex;justify-content:space-between;gap:6px;font-weight:500;color:${n.kind === 'error' ? 'var(--danger-text)' : 'var(--text)'}">
-          <span>${esc(n.title)}</span>
-          <span style="font-size:var(--font-size-caption);color:var(--faint)">${esc(n.time)}</span>
-        </div>
-        <div style="font-size:var(--font-size-label);color:var(--muted);margin-top:2px">${esc(n.detail)}</div>
-      </div>`).join('') || (s.notice
-        ? `<div style="padding:6px 8px;font-size:var(--font-size-ui);color:${s.noticeIsError ? 'var(--danger-text)' : 'var(--text)'}">${esc(s.notice)}</div>`
-        : '<div style="padding:8px;font-size:var(--font-size-label);color:var(--faint)">No notifications yet.</div>')}
-    </div>` : ''}`);
-
-  patchRegion('sb-account-slot', `<button type="button" class="shell-nav-button shell-nav-account sidebar-utility-btn" data-action="toggle-account-menu" title="Account & Quota (${(s.usageRemaining >= 0 ? s.usageRemaining : 100)}% remaining)">
-      <span class="shell-nav-avatar" data-meter="" style="--avatar-left:${(s.usageRemaining >= 0 ? s.usageRemaining : 100)}%">TW</span>
-    </button>
-    ${localPop.accountMenu ? `<div class="header-menu" style="right:0;left:auto;bottom:calc(100% + 8px);top:auto;min-width:240px">
-      <div style="padding:8px 10px">
-        <div style="font-weight:600;font-size:var(--font-size-ui)">${esc(s.gitAuthor || 'Local Workspace User')}</div>
-        <div style="font-size:var(--font-size-label);color:var(--muted);margin-top:2px">Quota: ${s.usageRemaining >= 0 ? s.usageRemaining + '%' : 'Unlimited'} · Streak: ${s.streakDays || 0}d · Today: ${esc(s.dailyHoursLabel)}</div>
-      </div>
-      <div class="header-menu-sep"></div>
-      <button type="button" class="header-menu-item" data-action="open-settings-sec" data-sec="2">${icon('user')} <span>Account & Identity</span></button>
-      <button type="button" class="header-menu-item" data-action="open-settings-sec" data-sec="4">${icon('barChart')} <span>Usage & Quota</span></button>
-      <button type="button" class="header-menu-item" data-action="open-settings-sec" data-sec="5">${icon('creditCard')} <span>Billing & Plan</span></button>
-    </div>` : ''}`);
 }
 
 function patchComposerSection(s, isHome) {
@@ -924,63 +1045,78 @@ function patchComposerSection(s, isHome) {
     { value: 'mission', label: 'Mission' },
   ];
 
+  const recentThreads = (s.sessions || []).filter((x) => !x.active).slice(0, 3);
   const suggested = isHome
-    ? `<div class="suggested-prompts" style="max-width:var(--chat-content-max-width);margin:14px auto;width:calc(100% - 48px)">
-        <div class="suggested-prompts-list">
+    ? `<div style="display:flex;flex-direction:column;gap:14px">
+        <div class="studio-intent-pills">
           ${[
-            ['Explore this repository', 'Explore this repository architecture, entry points, and modules'],
-            ['Review git changes', 'Inspect git status and uncommitted changes for bugs or regressions'],
-            ['Run build & tests', 'Detect test suite, run tests, and diagnose any failures'],
-            ['Configure providers & MCP', 'Explain available model providers and configured MCP servers'],
-          ].map(([lbl, prm]) => `<div class="suggested-prompt"><button type="button" class="suggested-prompt-main" data-action="send-prompt" data-prompt="${esc(prm)}">
-            <span class="suggested-prompt-mark">${icon('sparkles')}</span>
-            <span class="suggested-prompt-copy"><strong>${esc(lbl)}</strong></span>
-          </button></div>`).join('')}
+            ['folderOpen', 'Map repository', 'Explore this repository architecture, entry points, and modules'],
+            ['fileDiff', 'Review diff', 'Inspect git status and uncommitted changes for bugs or regressions'],
+            ['terminal', 'Run build & tests', 'Detect test suite, run tests, and diagnose any failures'],
+            ['key', 'Inspect providers & MCP', 'Explain available model providers and configured MCP servers'],
+          ].map(([ico, lbl, prm]) => `<button type="button" class="studio-intent-pill" data-action="send-prompt" data-prompt="${esc(prm)}">
+            ${icon(ico)}
+            <span>${esc(lbl)}</span>
+          </button>`).join('')}
         </div>
+        ${recentThreads.length ? `<div class="studio-recent-row">
+          <span class="studio-recent-label">Recent</span>
+          ${recentThreads.map((sess) => `<button type="button" class="studio-recent-chip" data-action="select-session" data-id="${sess.id}">
+            ${icon('messageSquare')}
+            <span>${esc(sess.name || 'Thread')}</span>
+          </button>`).join('')}
+        </div>` : ''}
       </div>`
     : '';
 
   const todosHtml = (s.todos || []).length
-    ? `<div class="todo-dock">
-        <div class="todo-dock-header">
-          <span>Agent Plan</span>
-          <span class="todo-dock-count">${s.todos.filter((t) => t.status === 'completed').length}/${s.todos.length}</span>
-        </div>
-        <ul class="todo-dock-list">
-          ${s.todos.map((t) => `<li class="todo-dock-item ${t.status === 'in_progress' ? 'active' : t.status === 'completed' ? 'done' : ''}">
-            <span class="todo-dock-mark">${t.status === 'completed' ? icon('check') : ''}</span>
-            <span class="todo-dock-text">${esc(t.content)}</span>
-          </li>`).join('')}
-        </ul>
-      </div>`
+    ? (() => {
+        const doneCount = s.todos.filter((t) => t.status === 'completed').length;
+        const pct = Math.round((doneCount / s.todos.length) * 100);
+        return `<div class="todo-dock">
+          <div class="todo-dock-header">
+            <span>Agent Plan</span>
+            <span class="todo-dock-count" style="font-variant-numeric:tabular-nums">${doneCount} of ${s.todos.length}</span>
+          </div>
+          <div class="todo-progress-track"><span style="width:${pct}%"></span></div>
+          <ul class="todo-dock-list">
+            ${s.todos.map((t) => `<li class="todo-dock-item ${t.status === 'in_progress' ? 'active' : t.status === 'completed' ? 'done' : ''}">
+              <span class="todo-dock-mark">${t.status === 'completed' ? icon('check') : t.status === 'in_progress' ? '<span class="agent-spinner"></span>' : ''}</span>
+              <span class="todo-dock-text">${esc(t.content)}</span>
+            </li>`).join('')}
+          </ul>
+        </div>`;
+      })()
     : '';
 
   const permDiffHtml = s.permissionDiff
-    ? `<pre class="md-pre diff" style="max-height:170px;overflow:auto;margin-bottom:8px;padding:6px 8px;border:1px solid var(--border);border-radius:6px">${s.permissionDiff.split('\n').map((ln) => {
+    ? `<pre class="md-pre diff" style="max-height:170px;overflow:auto;margin-bottom:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px">${s.permissionDiff.split('\n').map((ln) => {
         const cls = ln.startsWith('+') ? 'add' : ln.startsWith('-') ? 'del' : ln.startsWith('@@') ? 'hunk' : '';
         return `<div class="diff-line-row ${cls}"><span>${esc(ln)}</span></div>`;
       }).join('')}</pre>`
     : '';
 
   const permHtml = s.permissionPending
-    ? `<div class="question-dock" style="width:min(calc(100% - 48px),var(--chat-content-max-width));margin:6px auto 0;padding:12px 14px;border-radius:var(--radius-lg);background:var(--surface-2);border:1px solid var(--border)">
-        <div style="display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:6px">
-          ${icon('shieldCheck')}
-          <span>${esc(s.permissionText || 'Permission required')}</span>
-          ${s.permissionKind ? `<span class="tab-badge" style="margin-left:auto">${esc(s.permissionKind)}</span>` : ''}
+    ? `<div class="question-dock approval-card" style="width:min(calc(100% - 48px),var(--chat-content-max-width));margin:8px auto 0;padding:14px 16px">
+        <div class="approval-card-head">
+          <span class="approval-card-ico">${icon('shieldCheck')}</span>
+          <div style="min-width:0;flex:1">
+            <div style="font-weight:600;font-size:13.5px;color:var(--text)">${esc(s.permissionText || 'Permission required')}</div>
+            ${s.permissionKind ? `<div style="font-size:11.5px;color:var(--muted)">${esc(s.permissionKind)}</div>` : ''}
+          </div>
         </div>
-        ${s.permissionDetail ? `<div class="permission-detail" style="font-family:var(--font-mono);color:var(--muted);margin-bottom:8px;white-space:pre-wrap">${esc(s.permissionDetail)}</div>` : ''}
+        ${s.permissionDetail ? `<div class="permission-detail approval-card-cmd">${esc(s.permissionDetail)}</div>` : ''}
         ${permDiffHtml}
-        <div style="display:flex;gap:6px;align-items:center;margin-bottom:8px">
-          <input id="perm-text-input" class="control-input" placeholder="Optional text response or clarification..." value="${esc(localDrafts['perm-text-input'] || '')}" style="flex:1;height:28px;border:1px solid var(--border);background:var(--bg);padding:0 8px;font-size:var(--font-size-ui)" />
-          <button type="button" class="btn" style="min-height:28px;margin:0;padding:0 10px" data-action="answer-perm-text">Send Reply</button>
+        <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px">
+          <input id="perm-text-input" class="control-input" placeholder="Optional clarification or reply..." value="${esc(localDrafts['perm-text-input'] || '')}" style="flex:1;height:30px;border:1px solid var(--border);background:var(--bg);padding:0 10px;font-size:var(--font-size-ui)" />
+          <button type="button" class="btn" style="min-height:30px;margin:0;padding:0 12px" data-action="answer-perm-text">Reply</button>
         </div>
         <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end">
           ${(s.permissionOptions || []).length
             ? s.permissionOptions.map((o) => `<button type="button" class="btn" style="margin:0" data-action="answer-perm-opt" data-opt="${esc(o.value)}">${esc(o.label)}</button>`).join('')
             : `<button type="button" class="btn" style="margin:0" data-action="perm-reject">Reject</button>
                ${s.permissionHasAlways ? `<button type="button" class="btn" style="margin:0" data-action="perm-always">Always Allow</button>` : ''}
-               <button type="button" class="btn" style="margin:0;background:var(--primary-action);color:var(--primary-action-text)" data-action="perm-once">Allow Once</button>`}
+               <button type="button" class="btn primary" style="margin:0" data-action="perm-once">Allow Once</button>`}
         </div>
       </div>`
     : '';
@@ -1001,7 +1137,7 @@ function patchComposerSection(s, isHome) {
   const slashList = s.slashCommands || [];
   if (slashSelIdx >= slashList.length) slashSelIdx = Math.max(0, slashList.length - 1);
   const slashPop = s.slashMenuOpen
-    ? `<div class="slash-menu">${slashList.map((c, idx) => `<button type="button" class="slash-item${idx === slashSelIdx ? ' selected' : ''}" data-action="pick-slash" data-val="${esc(c.value)}">
+    ? `<div class="slash-menu" data-pop-key="slashMenu">${slashList.map((c, idx) => `<button type="button" class="slash-item${idx === slashSelIdx ? ' selected' : ''}" data-action="pick-slash" data-val="${esc(c.value)}">
         <span class="slash-name">/${esc(c.label)}</span>
         <span class="slash-hint">${esc(c.description)}</span>
       </button>`).join('')}</div>`
@@ -1010,14 +1146,14 @@ function patchComposerSection(s, isHome) {
   const mentionList = s.mentionFiles || [];
   if (mentionSelIdx >= mentionList.length) mentionSelIdx = Math.max(0, mentionList.length - 1);
   const mentionPop = s.mentionMenuOpen
-    ? `<div class="slash-menu">${mentionList.map((f, idx) => `<button type="button" class="slash-item${idx === mentionSelIdx ? ' selected' : ''}" data-action="pick-mention" data-val="${esc(f.value)}">
+    ? `<div class="slash-menu" data-pop-key="mentionMenu">${mentionList.map((f, idx) => `<button type="button" class="slash-item${idx === mentionSelIdx ? ' selected' : ''}" data-action="pick-mention" data-val="${esc(f.value)}">
         <span class="slash-name">@${esc(f.label)}</span>
         <span class="slash-hint">${esc(f.description)}</span>
       </button>`).join('') || '<div class="explorer-empty">No matching files</div>'}</div>`
     : '';
 
   const modelPop = s.modelPickerOpen
-    ? `<div class="agent-menu" style="left:0;right:auto;bottom:calc(100% + 8px);top:auto;width:390px">
+    ? `<div class="agent-menu" data-pop-key="modelPicker" style="left:0;right:auto;bottom:calc(100% + 8px);top:auto;width:390px">
         <div style="display:flex;gap:6px;padding:6px 8px">
           <input id="model-query-input" class="control-input" placeholder="Filter models..." value="${esc(s.modelQuery)}" style="flex:1;height:28px;border:1px solid var(--border);background:var(--bg);padding:0 10px;font-size:var(--font-size-ui)" />
           <button type="button" class="btn" style="min-height:28px;margin:0;${s.freeOnly ? 'background:var(--primary-action);color:var(--primary-action-text)' : ''}" data-action="toggle-free-only">Free only</button>
@@ -1036,7 +1172,7 @@ function patchComposerSection(s, isHome) {
 
   const worktrees = s.gitWorktrees || [];
   const localPopHtml = localPop.localMenu
-    ? `<div class="header-menu workspace-panel" style="right:0;bottom:calc(100% + 8px);top:auto;min-width:290px;max-height:420px;overflow-y:auto">
+    ? `<div class="header-menu workspace-panel" data-pop-key="localMenu" style="right:0;bottom:calc(100% + 8px);top:auto;min-width:290px;max-height:420px;overflow-y:auto">
         <div class="workspace-panel-project">
           ${icon('folderOpen')}
           <div class="workspace-panel-name">${esc(s.workspace)}</div>
@@ -1090,7 +1226,7 @@ function patchComposerSection(s, isHome) {
   const trimmedComposer = (s.composer || '').trim();
   const isShellCmd = trimmedComposer.startsWith('!');
   const contextPopHtml = localPop.contextMenu
-    ? `<div class="header-menu context-popover">
+    ? `<div class="header-menu context-popover" data-pop-key="contextMenu">
         <div class="header-menu-label">Context Window (${s.contextPercent || 0}%)</div>
         <div style="padding:4px 8px 8px">
           <div class="quota-progress" style="margin-bottom:6px"><span style="width:${Math.min(100, Math.max(0, s.contextPercent || 0))}%"></span></div>
@@ -1109,7 +1245,6 @@ function patchComposerSection(s, isHome) {
     slot.innerHTML = `<div id="composer-todos-slot"></div>
     <div id="composer-perm-slot"></div>
     <div id="composer-stopped-slot"></div>
-    <div id="composer-suggested-slot"></div>
     <div class="composer">
       <div id="composer-pops-slot"></div>
       <div id="composer-queue-slot"></div>
@@ -1165,9 +1300,14 @@ function patchComposerSection(s, isHome) {
   patchRegion('composer-shell-pill-slot', isShellCmd ? `<div style="padding:6px 12px 0"><span class="shell-mode-pill">${icon('terminal')} ConPTY shell command (!)</span></div>` : '');
 
   const inp = document.getElementById('composer-input');
-  if (inp && inp !== document.activeElement && inp.value !== (s.composer || '')) {
-    inp.value = s.composer || '';
+  const nextComposer = s.composer || '';
+  if (inp) {
+    const clearedByRust = nextComposer === '' && lastSyncedComposer !== '';
+    if ((inp !== document.activeElement || clearedByRust) && inp.value !== nextComposer) {
+      inp.value = nextComposer;
+    }
   }
+  lastSyncedComposer = nextComposer;
 
   patchRegion('composer-agent-slot', `<button type="button" class="icon-button" data-action="pick-attachment" title="Attach file or image">${icon('paperclip')}</button>
     <div class="mode-pills">
@@ -1185,7 +1325,7 @@ function patchComposerSection(s, isHome) {
         <span class="effort-trigger-value">${esc(s.effortLabel)}</span>
         ${icon('chevronDown')}
       </button>
-      ${localPop.effortMenu ? `<div class="effort-menu">
+      ${localPop.effortMenu ? `<div class="effort-menu" data-pop-key="effortMenu">
         ${efforts.map((ef) => `<button type="button" class="effort-option${ef.selected ? ' active' : ''}" data-action="select-effort" data-val="${esc(ef.value)}">
           <div class="effort-option-body"><span class="effort-option-name">${esc(ef.label)}</span></div>
           ${ef.selected ? icon('check') : ''}
@@ -1226,32 +1366,34 @@ function patchComposerSection(s, isHome) {
         ${trimmedComposer ? `<button type="button" class="btn" style="min-height:28px;margin:0;padding:0 8px;font-size:var(--font-size-caption)" data-action="send-composer" title="Queue after active turn (Enter)">Queue</button>` : ''}
         <button type="button" class="stop" data-action="cancel-turn" title="Stop turn">${icon('square')}</button>
       </div>`
-    : `<button type="button" class="btn send-key${trimmedComposer ? ' ready' : ''}" style="margin:0;padding:0;background:${trimmedComposer ? 'var(--primary-action)' : ''}" data-action="send-composer" title="Send (Enter)">${icon('arrowUp')}</button>`);
+    : `<button type="button" class="btn send-key${trimmedComposer ? ' ready' : ''}" data-action="send-composer" title="Send (Enter)">${icon('arrowUp')}</button>`);
 }
 
 function patchHomeHero(s) {
-  patchRegion('home-hero-slot', `<div class="new-thread-mark">
-      <div class="new-thread-mark-hero">
-        ${wiggleHeroSvg()}
+  const { hm, meridiem, period } = getHubClockInfo();
+  patchRegion('home-hero-slot', `<div class="studio-hub-header">
+      <div class="studio-hub-clock-row">
+        <span id="studio-clock-hm" class="studio-hub-clock">${hm}</span>
+        <span id="studio-clock-ampm" class="studio-hub-meridiem">${meridiem}</span>
+        <div style="margin-left:auto;position:relative;display:inline-flex;align-items:center;gap:6px">
+          <button type="button" class="studio-hub-status" data-action="toggle-home-branch" title="Workspace status &amp; git branch">
+            <span class="studio-status-dot${s.isBusy ? ' busy' : ''}"></span>
+            <span>${esc(s.status || 'Engine ready')}</span>
+            ${s.branch ? `<span class="crumb-sep">·</span><span style="color:var(--iris);font-family:var(--font-mono);font-size:11px">${esc(s.branch)}</span>` : ''}
+          </button>
+          ${localPop.homeBranchMenu ? `<div class="header-menu" data-pop-key="homeBranchMenu" style="right:0;left:auto;top:calc(100% + 6px);min-width:230px;max-height:280px;overflow-y:auto">
+            <div class="header-menu-label">Switch Branch</div>
+            ${(s.gitBranches || []).map((b) => `<button type="button" class="header-menu-item" data-action="checkout-branch-btn" data-branch="${esc(b.value)}">
+              <span>${esc(b.label)}</span>
+              ${b.selected ? icon('check') : ''}
+            </button>`).join('')}
+            <div class="header-menu-sep"></div>
+            <button type="button" class="header-menu-item" data-action="create-worktree">${icon('gitFork')} <span>New Git Worktree</span></button>
+            <button type="button" class="header-menu-item" data-action="pick-project">${icon('folderOpen')} <span>Switch workspace folder</span></button>
+          </div>` : ''}
+        </div>
       </div>
-      <div class="new-thread-workspace-controls">
-        <h1 style="margin:0;font-size:var(--font-size-display);font-weight:var(--font-weight-semibold);letter-spacing:-.02em;color:var(--text)">What are we building in ${esc(s.workspace)}?</h1>
-      </div>
-    </div>
-    <div style="display:flex;justify-content:center;gap:8px;margin-bottom:8px;position:relative">
-      <button type="button" class="new-thread-project-trigger" data-action="pick-project">${icon('folderOpen')} <span>${esc(s.workspace)}</span></button>
-      ${s.branch ? `<div style="position:relative">
-        <button type="button" class="new-thread-project-trigger" data-action="toggle-home-branch">${icon('gitBranch')} <span>${esc(s.branch)}</span> ${icon('chevronDown')}</button>
-        ${localPop.homeBranchMenu ? `<div class="header-menu" style="left:0;top:calc(100% + 4px);min-width:220px;max-height:280px;overflow-y:auto">
-          <div class="header-menu-label">Switch Branch</div>
-          ${(s.gitBranches || []).map((b) => `<button type="button" class="header-menu-item" data-action="checkout-branch-btn" data-branch="${esc(b.value)}">
-            <span>${esc(b.label)}</span>
-            ${b.selected ? icon('check') : ''}
-          </button>`).join('')}
-          <div class="header-menu-sep"></div>
-          <button type="button" class="header-menu-item" data-action="create-worktree">${icon('gitFork')} <span>New Git Worktree</span></button>
-        </div>` : ''}
-      </div>` : ''}
+      <p class="studio-hub-greeting">Good ${period} — ready to build in <strong>${esc(s.workspace || 'your workspace')}</strong></p>
     </div>`);
 }
 
@@ -1260,14 +1402,48 @@ function updateComposerStatusSlot(s) {
   const left = document.getElementById('composer-status-left');
   const right = document.getElementById('composer-status-right');
   if (!wrap || !left || !right) return;
-  wrap.style.color = s.noticeIsError ? 'var(--danger-text)' : 'var(--faint)';
+  left.style.color = s.noticeIsError ? 'var(--danger-text)' : 'var(--faint)';
+  right.style.color = 'var(--faint)';
   const leftText = s.notice || s.status || '';
   const rightText = s.tokensLabel || (s.elapsedLabel || (s.approvalMode === 'auto' ? 'Auto-approve' : 'Ask policy · Enter send'));
   if (left.textContent !== leftText) left.textContent = leftText;
   if (right.textContent !== rightText) right.textContent = rightText;
 }
 
-function patchChatPane(s) {
+function patchThreadRibbon(s) {
+  const ribbonSlot = document.getElementById('thread-ribbon-slot');
+  if (!ribbonSlot) return;
+  const openTabs = s.openTabs || [];
+  const nextIds = new Set(openTabs.map((t) => String(t.sessionId)));
+  const prevRibbon = ribbonSlot.querySelector('.studio-thread-ribbon');
+  if (prevRibbon) {
+    captureFlipGroup('ribbon', prevRibbon, '.studio-tab-chip', (el) => el.getAttribute('data-id'));
+    for (const chip of prevRibbon.querySelectorAll('.studio-tab-chip[data-id]')) {
+      const id = chip.getAttribute('data-id');
+      if (id && !nextIds.has(id)) {
+        spawnExitGhost(chip, 'tab-chip');
+      }
+    }
+  }
+  if (openTabs.length <= 1) {
+    if (ribbonSlot.innerHTML !== '') ribbonSlot.innerHTML = '';
+    return;
+  }
+  patchRegion('thread-ribbon-slot', `<div class="studio-thread-ribbon">
+    ${openTabs.map((t) => `<div class="studio-tab-chip${t.active ? ' active' : ''}" data-action="select-tab" data-id="${t.sessionId}">
+      ${t.running ? '<span class="threads-row-dot running"></span>' : t.hasBranch ? icon('gitFork') : icon('messageSquare')}
+      <span style="overflow:hidden;text-overflow:ellipsis">${esc(t.title || 'Thread')}</span>
+      <span class="studio-tab-close" role="button" tabindex="-1" data-action="close-tab" data-id="${t.sessionId}" title="Close thread">${icon('x')}</span>
+    </div>`).join('')}
+    <button type="button" class="icon-button quiet" style="width:24px;height:24px" data-action="new-tab" title="New thread tab">${icon('plus')}</button>
+  </div>`);
+  const nextRibbon = ribbonSlot.querySelector('.studio-thread-ribbon');
+  if (nextRibbon) {
+    playFlipGroup('ribbon', nextRibbon, '.studio-tab-chip', (el) => el.getAttribute('data-id'));
+  }
+}
+
+function patchChatPane(s, { animateNewMsgs = false } = {}) {
   const slot = document.getElementById('chat-pane-slot');
   if (!slot) return;
   const isHome = !s.items || s.items.length === 0;
@@ -1275,16 +1451,17 @@ function patchChatPane(s) {
 
   if (isHome) {
     if (document.getElementById('transcript-messages') || !document.getElementById('home-hero-slot')) {
-      slot.innerHTML = `<div class="threadview focused-new-thread" style="display:flex;flex:1;flex-direction:column;min-height:0">
-        <div class="thread-body">
-          <div class="thread-bottom">
-            <div id="home-hero-slot"></div>
+      slot.innerHTML = `<div class="studio-home">
+        <div class="studio-home-inner">
+          <div id="home-hero-slot"></div>
+          <div class="studio-composer-dock">
             <div id="composer-slot"></div>
-            <div id="composer-status-slot" style="display:flex;justify-content:space-between;gap:12px;font-size:var(--font-size-caption);color:var(--faint);padding:4px 4px 0;max-width:var(--chat-content-max-width);margin:0 auto;width:calc(100% - 48px)">
+            <div id="composer-status-slot" class="composer-status-bar">
               <span id="composer-status-left" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
               <span id="composer-status-right" style="flex-shrink:0"></span>
             </div>
           </div>
+          <div id="composer-suggested-slot"></div>
         </div>
       </div>`;
     }
@@ -1295,21 +1472,24 @@ function patchChatPane(s) {
   }
 
   if (!document.getElementById('transcript-messages')) {
-    slot.innerHTML = `<div class="threadview" style="display:flex;flex:1;flex-direction:column;min-height:0">
-      <div class="thread-body">
+    slot.innerHTML = `<div id="thread-ribbon-slot"></div>
+      <div class="threadview" style="display:flex;flex:1;flex-direction:column;min-height:0">
         <div class="thread-transcript">
           <div id="transcript-messages" class="messages"></div>
         </div>
         <div id="scroll-bottom-slot"></div>
         <div id="followup-chips-slot"></div>
-        <div id="composer-slot"></div>
-        <div id="composer-status-slot" style="display:flex;justify-content:space-between;gap:12px;font-size:var(--font-size-caption);color:var(--faint);padding:0 4px 8px;max-width:var(--chat-content-max-width);margin:0 auto;width:calc(100% - 48px)">
-          <span id="composer-status-left" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
-          <span id="composer-status-right" style="flex-shrink:0"></span>
+        <div class="studio-composer-dock" style="padding-bottom:10px">
+          <div id="composer-slot"></div>
+          <div id="composer-status-slot" class="composer-status-bar">
+            <span id="composer-status-left" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+            <span id="composer-status-right" style="flex-shrink:0"></span>
+          </div>
         </div>
-      </div>
-    </div>`;
+      </div>`;
   }
+
+  patchThreadRibbon(s);
 
   const blocks = renderTranscriptBlocks(s.items, {
     diffComments: s.diffComments,
@@ -1318,7 +1498,9 @@ function patchChatPane(s) {
     diffSplitView: s.diffSplitView,
     recentToggleKey: freshToggle,
   });
-  patchTranscriptBlocks(document.getElementById('transcript-messages'), blocks, Boolean(s.isBusy));
+  const msgContainer = document.getElementById('transcript-messages');
+  const hadMessagesBefore = Boolean(msgContainer && msgContainer.children.length > 0);
+  patchTranscriptBlocks(msgContainer, blocks, Boolean(s.isBusy), Boolean(animateNewMsgs && hadMessagesBefore));
 
   const scrollBottomHtml = !transcriptPinnedBottom
     ? `<div class="scroll-bottom-anchor"><button type="button" class="scroll-bottom-btn" data-action="scroll-bottom" title="Jump to latest">${icon('chevronDown')}</button></div>`
@@ -1334,35 +1516,148 @@ function patchChatPane(s) {
   updateComposerStatusSlot(s);
 }
 
+function patchExplorerHead(s) {
+  if (!s.auxOpen || s.settingsOpen) return;
+  const metaMap = {
+    0: { label: 'Browser', icon: 'globe' },
+    1: { label: 'Files', icon: 'files' },
+    2: { label: 'Terminal', icon: 'terminal' },
+    3: { label: 'Changes', icon: 'fileDiff' },
+    4: { label: 'Usage', icon: 'barChart' },
+    5: { label: 'Skills', icon: 'bookOpen' },
+    6: { label: 'Tools', icon: 'layoutGrid' },
+  };
+  const activeMeta = metaMap[s.rightTab] || metaMap[6];
+  const pills = [
+    { id: 0, lbl: 'Web' },
+    { id: 1, lbl: 'Files' },
+    { id: 2, lbl: 'Term' },
+    { id: 3, lbl: (s.changedFiles || []).length ? `Diff (${s.changedFiles.length})` : 'Diff' },
+    { id: 4, lbl: 'Usage' },
+    { id: 5, lbl: 'Skills' },
+  ];
+  patchRegion('explorer-head-slot', `<div class="explorer-head-title">
+      ${icon(activeMeta.icon)}
+      <span>${esc(activeMeta.label)}</span>
+    </div>
+    <div class="explorer-head-actions">
+      ${pills.map((p) => `<button type="button" class="explorer-head-pill${s.rightTab === p.id ? ' is-active' : ''}" data-action="switch-right-tab" data-id="${p.id}">${esc(p.lbl)}</button>`).join('')}
+      <button type="button" class="icon-button quiet" style="width:24px;height:24px" data-action="toggle-aux" title="Collapse workbench (Ctrl+\\)">${icon('x')}</button>
+    </div>`);
+}
+
+function collectOpenPops(s) {
+  return {
+    threadMenu: Boolean(localPop.threadMenu),
+    manageMenu: Boolean(localPop.manageMenu),
+    bellMenu: Boolean(localPop.bellMenu),
+    accountMenu: Boolean(localPop.accountMenu),
+    slashMenu: Boolean(s.slashMenuOpen && !s.settingsOpen),
+    mentionMenu: Boolean(s.mentionMenuOpen && !s.settingsOpen),
+    modelPicker: Boolean(s.modelPickerOpen && !s.settingsOpen),
+    effortMenu: Boolean(localPop.effortMenu && !s.settingsOpen),
+    localMenu: Boolean(localPop.localMenu && !s.settingsOpen),
+    contextMenu: Boolean(localPop.contextMenu && !s.settingsOpen),
+    homeBranchMenu: Boolean(localPop.homeBranchMenu && !s.settingsOpen && (!s.items || !s.items.length)),
+  };
+}
+
+function captureClosingPopGhosts(nextPops) {
+  for (const [key, isOpen] of Object.entries(nextPops)) {
+    const wasOpen = Boolean(prevPopMap.get(key));
+    if (wasOpen && !isOpen) {
+      const el = document.querySelector(`#root [data-pop-key="${key}"]`);
+      if (el) spawnExitGhost(el, 'popover');
+    }
+  }
+}
+
+function animateOpenedPops(nextPops) {
+  for (const [key, isOpen] of Object.entries(nextPops)) {
+    const wasOpen = Boolean(prevPopMap.get(key));
+    if (!wasOpen && isOpen) {
+      const el = document.querySelector(`#root [data-pop-key="${key}"]`);
+      if (el) {
+        applyOriginToMenu(el);
+        playEnterMorph(el, 'popover');
+      }
+    }
+    prevPopMap.set(key, isOpen);
+  }
+}
+
+function choreographHomeHub() {
+  const home = document.querySelector('.studio-home-inner');
+  if (!home) return;
+  staggerReveal(
+    home,
+    '.studio-hub-clock-row, .studio-hub-greeting, .studio-composer-dock, .studio-intent-pill, .studio-recent-row',
+    26,
+    10
+  );
+}
+
+function syncMorphIndicators() {
+  morphPillGroup('dock-top', document.querySelector('[data-morph-group="dock-top"]'), document.querySelector('[data-morph-group="dock-top"] .studio-dock-btn.is-active'));
+  morphPillGroup('topbar-mode', document.querySelector('#tb-controls-slot .mode-pills'), document.querySelector('#tb-controls-slot .mode-pill.active'));
+  morphPillGroup('composer-mode', document.querySelector('#composer-agent-slot .mode-pills'), document.querySelector('#composer-agent-slot .mode-pill.active'));
+  morphPillGroup('explorer-pills', document.querySelector('#explorer-head-slot .explorer-head-actions'), document.querySelector('#explorer-head-slot .explorer-head-pill.is-active'));
+  morphPillGroup('thread-ribbon', document.querySelector('#thread-ribbon-slot .studio-thread-ribbon'), document.querySelector('#thread-ribbon-slot .studio-tab-chip.active'));
+  morphPillGroup('settings-nav', document.getElementById('settings-nav-slot'), document.querySelector('#settings-nav-slot button[aria-current="page"]'));
+}
+
+function wireDrawerBoundsSync() {
+  for (const id of ['left-sidebar-el', 'right-explorer-el']) {
+    const el = document.getElementById(id);
+    if (!el || el._boundsSyncWired) continue;
+    el._boundsSyncWired = true;
+    el.addEventListener('transitionend', (ev) => {
+      if (ev.target === el && (ev.propertyName === 'width' || ev.propertyName === 'flex-basis')) {
+        if (currentState) syncNativeBrowserBounds(currentState);
+      }
+    });
+  }
+}
+
 function render(s) {
   currentState = s;
+  if (typeof window.__wiggleSyncSplashBoot === 'function') {
+    window.__wiggleSyncSplashBoot(s);
+  }
   applyRootAttributes(s);
 
   const root = document.getElementById('root');
   if (!root) return;
 
-  if (!document.getElementById('topbar-slot')) {
-    root.innerHTML = `<div class="app desktop-shell matte-controls" data-window-controls="" data-explorer="${s.auxOpen ? 'open' : 'collapsed'}" data-sidebar-collapsed="${s.sidebarOpen ? 'false' : 'true'}">
-        <div class="app-workspace">
-          <div id="topbar-slot"></div>
+  const isLightNow = Boolean(s.isLight);
+  const themeSwitched = prevThemeLight !== null && prevThemeLight !== isLightNow;
+  prevThemeLight = isLightNow;
+
+  const nextPops = collectOpenPops(s);
+  captureClosingPopGhosts(nextPops);
+
+  const firstShellMount = !document.getElementById('topbar-slot');
+  if (firstShellMount) {
+    root.innerHTML = `<div class="studio-shell matte-controls" data-window-controls="" data-explorer="${s.auxOpen ? 'open' : 'collapsed'}" data-sidebar-collapsed="${s.sidebarOpen ? 'false' : 'true'}">
+        <div id="topbar-slot"></div>
+        <div class="studio-body">
           <div id="rail-slot"></div>
-          <div id="workspace-slot" style="display:flex;flex:1;min-width:0;min-height:0;position:relative">
-            <aside id="left-sidebar-el" class="project-sidebar" data-collapsed="false" style="width:264px;border-right:1px solid var(--panel-divider)">
-              <div id="left-sidebar-content" class="project-sidebar-content"></div>
-            </aside>
-            <main class="workspace-frame" data-connected-tabs="">
-              <div id="workspace-frame-content" class="workspace-frame-content"></div>
-              <div class="workspace-frame-edge"></div>
-            </main>
-          </div>
-          <div id="modals-slot"></div>
+          <aside id="left-sidebar-el" class="studio-drawer" data-collapsed="true">
+            <div id="left-sidebar-content" class="studio-drawer-inner"></div>
+          </aside>
+          <main class="studio-stage">
+            <div id="workspace-frame-content" style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column"></div>
+          </main>
         </div>
+        <div id="modals-slot"></div>
       </div>`;
+    wireDrawerBoundsSync();
   } else {
-    const shell = root.querySelector('.desktop-shell');
+    const shell = root.querySelector('.studio-shell');
     if (shell) {
       shell.setAttribute('data-explorer', s.auxOpen ? 'open' : 'collapsed');
       shell.setAttribute('data-sidebar-collapsed', s.sidebarOpen ? 'false' : 'true');
+      if (themeSwitched) playThemeMorph(shell);
     }
   }
 
@@ -1376,8 +1671,6 @@ function render(s) {
   const showLeft = Boolean(s.sidebarOpen && !s.settingsOpen);
   if (leftSb) {
     leftSb.setAttribute('data-collapsed', showLeft ? 'false' : 'true');
-    leftSb.style.width = showLeft ? '264px' : '0px';
-    leftSb.style.borderRight = showLeft ? '1px solid var(--panel-divider)' : '0';
     if (showLeft) {
       patchSidebar(s);
     }
@@ -1392,51 +1685,72 @@ function render(s) {
     if (s.settingsOpen) {
       const firstMount = !document.getElementById('settings-content-slot');
       if (firstMount) {
-        frameContent.innerHTML = renderSettingsOverlay(s, settingsSearchQuery);
         if (lastSettingsOpen === false) {
-          triggerAnim(frameContent.querySelector('.settings-embedded'), 'anim-screen-enter', 620);
+          spawnExitGhost(frameContent.querySelector('.studio-panes'), 'screen-fade');
+        }
+        frameContent.innerHTML = renderSettingsOverlay(s, settingsSearchQuery);
+        const settingsEl = frameContent.querySelector('.settings-embedded');
+        if (lastSettingsOpen === false && settingsEl) {
+          playEnterMorph(settingsEl, 'screen');
+          staggerReveal(settingsEl, '.settings-card', 22, 6);
         }
       } else {
         patchRegion('settings-nav-slot', renderSettingsNav(s, settingsSearchQuery));
         const contentSlot = document.getElementById('settings-content-slot');
         const secChanged = lastSettingsSec !== -1 && lastSettingsSec !== sec;
+        const secDir = sec >= lastSettingsSec ? 'panel-fwd' : 'panel-back';
+        if (secChanged && contentSlot) {
+          spawnExitGhost(contentSlot, secDir);
+        }
         patchRegion('settings-content-slot', renderSettingsContentInner(s));
-        if (secChanged) {
-          triggerAnim(contentSlot, 'anim-tab-enter', 500);
+        if (secChanged && contentSlot) {
+          playEnterMorph(contentSlot, secDir);
+          staggerReveal(contentSlot, '.settings-card', 20, 6);
         }
       }
       lastSettingsSec = sec;
     } else {
       const switchedFromSettings = lastSettingsOpen === true;
       if (!document.getElementById('chat-pane-slot')) {
-        frameContent.innerHTML = `<div class="app-body" style="width:100%">
-          <div class="project-workspace" style="display:flex;flex:1;min-width:0;min-height:0">
-            <div class="workspace">
-              <div class="workspace-panes">
-                <section id="chat-pane-slot" class="chat-pane" style="flex:1;display:flex;flex-direction:column;min-width:0;min-height:0;position:relative"></section>
-                <aside id="right-explorer-el" class="explorer">
-                  <div class="pane-resize-handle"></div>
-                  <div id="explorer-body" class="explorer-content"></div>
-                </aside>
-              </div>
-            </div>
-          </div>
-        </div>`;
         if (switchedFromSettings) {
-          triggerAnim(frameContent.querySelector('.app-body'), 'anim-screen-enter', 620);
+          spawnExitGhost(frameContent.querySelector('.settings-embedded'), 'screen-fade');
+        }
+        frameContent.innerHTML = `<div class="studio-panes">
+          <section id="chat-pane-slot" class="chat-pane"></section>
+          <aside id="right-explorer-el" class="explorer">
+            <div class="pane-resize-handle"></div>
+            <div id="explorer-head-slot" class="explorer-head"></div>
+            <div id="explorer-body" class="explorer-content"></div>
+          </aside>
+        </div>`;
+        wireDrawerBoundsSync();
+        if (switchedFromSettings) {
+          playEnterMorph(frameContent.querySelector('.studio-panes'), 'screen');
         }
       }
       const rightExp = document.getElementById('right-explorer-el');
       const expBody = document.getElementById('explorer-body');
       if (rightExp && expBody) {
         rightExp.classList.toggle('collapsed', !s.auxOpen);
-        expBody.style.opacity = s.auxOpen ? '1' : '0';
         expBody.style.pointerEvents = s.auxOpen ? 'auto' : 'none';
       }
+      patchExplorerHead(s);
       const chatChanged = lastSessionId !== -1 && (lastSessionId !== activeSessId || lastIsHome !== isHome);
-      patchChatPane(s);
       if (chatChanged && !switchedFromSettings) {
-        triggerAnim(document.getElementById('chat-pane-slot'), 'anim-screen-enter', 620);
+        const chatSlot = document.getElementById('chat-pane-slot');
+        const outgoingView = chatSlot?.querySelector('.studio-home, .threadview');
+        if (outgoingView) spawnExitGhost(outgoingView, 'screen-fade');
+      }
+      patchChatPane(s, { animateNewMsgs: !chatChanged && !switchedFromSettings });
+      if ((chatChanged || switchedFromSettings || firstShellMount) && !window.__wiggleSplashActive) {
+        const chatSlot = document.getElementById('chat-pane-slot');
+        const incomingView = chatSlot?.querySelector('.studio-home, .threadview');
+        if (chatChanged && !switchedFromSettings && incomingView) {
+          playEnterMorph(incomingView, 'screen');
+        }
+        if (isHome && (chatChanged || switchedFromSettings || firstShellMount)) {
+          choreographHomeHub();
+        }
       }
 
       if (s.browserUrl && s.browserUrl !== localBrowser.lastRustUrl) {
@@ -1449,14 +1763,21 @@ function render(s) {
       }
       const freshToggle = (Date.now() - recentToggleAt) < 420 ? recentToggleKey : '';
       const tabChanged = s.auxOpen && lastRightTab !== -1 && lastRightTab !== s.rightTab;
+      const tabDir = s.rightTab >= lastRightTab ? 'panel-fwd' : 'panel-back';
+      if (tabChanged && !switchedFromSettings && expBody) {
+        spawnExitGhost(expBody, tabDir);
+      }
       if (s.auxOpen && s.rightTab === 0 && document.getElementById('local-browser-shell')) {
         syncLocalBrowserDom(s);
       } else {
         patchRegion('explorer-body', renderExplorerBody(s, freshToggle, localBrowser));
         syncNativeBrowserBounds(s);
       }
-      if (tabChanged && !switchedFromSettings) {
-        triggerAnim(expBody, 'anim-panel-enter', 520);
+      if (tabChanged && !switchedFromSettings && expBody) {
+        playEnterMorph(expBody, tabDir);
+        if (s.rightTab === 6) {
+          staggerReveal(expBody, '.new-tab-item', 22, 6);
+        }
       }
       lastRightTab = s.rightTab;
       lastSessionId = activeSessId;
@@ -1465,7 +1786,37 @@ function render(s) {
     lastSettingsOpen = Boolean(s.settingsOpen);
   }
 
-  patchRegion('modals-slot', renderModals(s));
+  const currModalKey = s.projectPickerOpen ? 'project' : s.helpModalOpen ? 'help' : localPop.cmdk ? 'cmdk' : '';
+  const modalsSlot = document.getElementById('modals-slot');
+  if (prevModalKey && prevModalKey !== currModalKey && modalsSlot) {
+    const ghosted = spawnExitGhost(modalsSlot.querySelector('.modal-backdrop'), 'modal-backdrop');
+    if (ghosted && !currModalKey && s.auxOpen && s.rightTab === 0 && localBrowser.url) {
+      suppressNativeUntil = Date.now() + 185;
+      setTimeout(() => {
+        if (currentState) syncNativeBrowserBounds(currentState);
+      }, 190);
+    }
+  }
+  const rustModalHtml = renderModals(s);
+  if (rustModalHtml) {
+    patchRegion('modals-slot', rustModalHtml);
+  } else if (localPop.cmdk) {
+    if (document.getElementById('wiggle-cmdk') && document.getElementById('cmdk-list')) {
+      patchRegion('cmdk-list', renderCmdkListHtml(s));
+    } else {
+      patchRegion('modals-slot', renderCmdkModal(s));
+      setTimeout(() => document.getElementById('cmdk-search-input')?.focus(), 0);
+    }
+  } else {
+    patchRegion('modals-slot', '');
+  }
+  if (currModalKey && currModalKey !== prevModalKey && modalsSlot) {
+    playBackdropEnter(modalsSlot.querySelector('.modal-backdrop'));
+  }
+  prevModalKey = currModalKey;
+
+  animateOpenedPops(nextPops);
+  syncMorphIndicators();
   syncNativeBrowserBounds(s);
 
   for (const [id, val] of Object.entries(localDrafts)) {
@@ -1487,7 +1838,10 @@ function render(s) {
 
   const ptyScroll = document.getElementById('pty-scroll-box');
   if (ptyScroll && s.ptyRunning) {
-    ptyScroll.scrollTop = ptyScroll.scrollHeight;
+    const ptyPinned = (ptyScroll.scrollTop + ptyScroll.clientHeight) >= (ptyScroll.scrollHeight - 40);
+    if (ptyPinned) {
+      ptyScroll.scrollTop = ptyScroll.scrollHeight;
+    }
   }
 
   const newMsgEl = document.getElementById('transcript-messages');
@@ -1501,11 +1855,11 @@ function render(s) {
   if (newMsgEl) {
     if (switchedChat) {
       scrollTranscriptToBottom(false);
-    } else if (newMessageArrived) {
+    } else if (newMessageArrived && transcriptPinnedBottom) {
       scrollTranscriptToBottom(true);
-    } else if (transcriptPinnedBottom) {
+    } else if (transcriptPinnedBottom && Date.now() >= programmaticScrollUntil) {
       scrollTranscriptToBottom(false);
-    } else {
+    } else if (!transcriptPinnedBottom) {
       newMsgEl.scrollTop = prevScrollTop;
     }
   } else {
@@ -1525,7 +1879,7 @@ document.addEventListener('mousedown', (e) => {
     e.preventDefault();
     const currentW = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--explorer-width'), 10) || 440;
     explorerResize = { startX: e.clientX, startW: currentW };
-    const shell = document.querySelector('.desktop-shell');
+    const shell = document.querySelector('.studio-shell');
     if (shell) shell.setAttribute('data-resizing', 'true');
     return;
   }
@@ -1551,7 +1905,7 @@ document.addEventListener('mousemove', (e) => {
 document.addEventListener('mouseup', () => {
   if (explorerResize) {
     explorerResize = null;
-    const shell = document.querySelector('.desktop-shell');
+    const shell = document.querySelector('.studio-shell');
     if (shell) shell.removeAttribute('data-resizing');
     if (currentState) requestAnimationFrame(() => syncNativeBrowserBounds(currentState));
   }
@@ -1560,6 +1914,11 @@ document.addEventListener('mouseup', () => {
 window.addEventListener('resize', () => {
   if (currentState) syncNativeBrowserBounds(currentState);
 });
+
+document.addEventListener('pointerdown', (e) => {
+  const trigger = e.target.closest('button, [data-action]');
+  if (trigger) recordTriggerOrigin(trigger);
+}, true);
 
 document.addEventListener('click', (e) => {
   const ext = e.target.closest('[data-ext-url]');
@@ -1606,10 +1965,21 @@ document.addEventListener('click', (e) => {
     case 'nav-forward': callRust('nav_forward'); break;
     case 'set-code-chat': callRust('toggle_code_chat_mode', [Number(btn.getAttribute('data-val'))]); break;
     case 'toggle-aux': callRust('toggle_aux_panel'); break;
-    case 'switch-right-tab':
+    case 'switch-right-tab': {
+      const nextId = Number(btn.getAttribute('data-id'));
+      const isDockToggle = btn.hasAttribute('data-dock-toggle');
       closeMenus();
       setProp('settingsOpen', false);
-      callRust('switch_right_tab', [Number(btn.getAttribute('data-id'))]);
+      if (isDockToggle && currentState?.auxOpen && currentState.rightTab === nextId) {
+        callRust('toggle_aux_panel');
+      } else {
+        callRust('switch_right_tab', [nextId]);
+      }
+      break;
+    }
+    case 'toggle-theme':
+      closeMenus();
+      callRust('select_palette', [currentState?.isLight ? 'wiggle' : 'wiggle-light']);
       break;
     case 'close-right-tab':
       closeMenus();
@@ -1650,9 +2020,28 @@ document.addEventListener('click', (e) => {
       setProp('helpModalOpen', true);
       break;
     case 'close-modals':
+      if (btn.classList.contains('modal-backdrop') && e.target.closest('.modal-panel')) break;
+      localPop.cmdk = false;
+      cmdkQuery = '';
       setProp('projectPickerOpen', false);
       setProp('helpModalOpen', false);
+      if (currentState) render(currentState);
       break;
+    case 'toggle-cmdk':
+      localPop = { ...localPop, cmdk: !localPop.cmdk, threadMenu: false, manageMenu: false, localMenu: false, bellMenu: false, accountMenu: false, contextMenu: false };
+      cmdkQuery = '';
+      cmdkIdx = 0;
+      if (currentState) render(currentState);
+      break;
+    case 'run-cmdk': {
+      const items = buildCmdkItems(currentState, cmdkQuery);
+      const item = items[Number(btn.getAttribute('data-idx'))];
+      closeMenus();
+      cmdkQuery = '';
+      if (item && item.run) item.run();
+      if (currentState) render(currentState);
+      break;
+    }
     case 'toggle-thread-menu':
       localPop = { ...localPop, threadMenu: !localPop.threadMenu, manageMenu: false, localMenu: false, bellMenu: false, accountMenu: false, contextMenu: false };
       render(currentState);
@@ -1777,7 +2166,18 @@ document.addEventListener('click', (e) => {
       callRust('toggle_turn_group', [tid]);
       break;
     }
-    case 'copy-text': callRust('copy_text', [btn.getAttribute('data-text') || '']); break;
+    case 'copy-text': {
+      callRust('copy_text', [btn.getAttribute('data-text') || '']);
+      btn.classList.add('is-copied');
+      const prevLabel = btn.classList.contains('md-copy') ? btn.textContent : null;
+      if (prevLabel !== null) btn.textContent = 'Copied';
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => {
+        btn.classList.remove('is-copied');
+        if (prevLabel !== null && btn.isConnected) btn.textContent = prevLabel;
+      }, 1200);
+      break;
+    }
     case 'thumbs': callRust('thumbs_feedback', [btn.getAttribute('data-id') || '', Number(btn.getAttribute('data-vote'))]); break;
     case 'fork-turn': callRust('fork_from_turn', [Number(btn.getAttribute('data-turn'))]); break;
     case 'edit-user': callRust('edit_user_message', [btn.getAttribute('data-text') || '']); break;
@@ -2024,6 +2424,11 @@ document.addEventListener('input', (e) => {
       callRust('search_settings', [el.value]);
       if (currentState) render(currentState);
       break;
+    case 'cmdk-search-input':
+      cmdkQuery = el.value;
+      cmdkIdx = 0;
+      if (currentState) render(currentState);
+      break;
     case 'repo-instructions-editor':
       setProp('repoInstructionsPreview', el.value, true);
       break;
@@ -2076,6 +2481,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('focusout', (e) => {
+  if (isPatchingDom) return;
   const el = e.target;
   if (el.id === 'sidebar-rename-input') {
     if (skipBlurCommit) {
@@ -2268,6 +2674,29 @@ document.addEventListener('keydown', (e) => {
       setProp('newFileOpen', false);
       return;
     }
+  } else if (el.id === 'cmdk-search-input') {
+    const items = buildCmdkItems(currentState, cmdkQuery);
+    if (e.key === 'ArrowDown' && items.length) {
+      e.preventDefault();
+      cmdkIdx = (cmdkIdx + 1) % items.length;
+      if (currentState) render(currentState);
+      return;
+    }
+    if (e.key === 'ArrowUp' && items.length) {
+      e.preventDefault();
+      cmdkIdx = (cmdkIdx - 1 + items.length) % items.length;
+      if (currentState) render(currentState);
+      return;
+    }
+    if (e.key === 'Enter' && items.length) {
+      e.preventDefault();
+      const item = items[cmdkIdx];
+      closeMenus();
+      cmdkQuery = '';
+      if (item && item.run) item.run();
+      if (currentState) render(currentState);
+      return;
+    }
   } else if (el.id === 'local-browser-url' && e.key === 'Enter') {
     e.preventDefault();
     navigateLocalBrowser(el.value);
@@ -2304,7 +2733,7 @@ document.addEventListener('keydown', (e) => {
     }
     if (e.key === 'Escape') {
       skipBlurCommit = true;
-      setProp('renamingId', -1);
+      callRust('begin_rename', [-1]);
       return;
     }
   }
@@ -2318,10 +2747,10 @@ document.addEventListener('keydown', (e) => {
     else if (k === 'b') { e.preventDefault(); if (currentState) setProp('sidebarOpen', !currentState.sidebarOpen); }
     else if (k === 'k') {
       e.preventDefault();
-      if (currentState && !currentState.sidebarOpen) setProp('sidebarOpen', true);
-      sidebarSearchOpen = true;
+      localPop = { ...localPop, cmdk: !localPop.cmdk, threadMenu: false, manageMenu: false, localMenu: false, bellMenu: false, accountMenu: false, contextMenu: false };
+      cmdkQuery = '';
+      cmdkIdx = 0;
       if (currentState) render(currentState);
-      setTimeout(() => document.getElementById('sidebar-query-input')?.focus(), 0);
     }
     else if (k === '\\' || k === 'j') { e.preventDefault(); callRust('toggle_aux_panel'); }
     else if (k === '/') { e.preventDefault(); document.getElementById('composer-input')?.focus(); }
@@ -2359,6 +2788,38 @@ document.addEventListener('scroll', (e) => {
     }
   }
 }, true);
+
+// Keep native Chromium child WebView synced cleanly with splash visibility & reveal choreography
+window.addEventListener('wiggle-splash-start', () => {
+  if (currentState) syncNativeBrowserBounds(currentState);
+});
+window.addEventListener('wiggle-splash-open-start', () => {
+  if (currentState && (!currentState.items || !currentState.items.length) && !currentState.settingsOpen) {
+    const home = document.querySelector('.studio-home-inner');
+    if (home) {
+      staggerReveal(home, '.studio-hub-clock-row, .studio-hub-greeting, .studio-composer-dock, .studio-intent-pill, .studio-recent-row', 32, 8);
+    }
+  }
+});
+window.addEventListener('wiggle-splash-done', () => {
+  if (currentState) {
+    syncNativeBrowserBounds(currentState);
+  }
+  const comp = document.getElementById('composer-input');
+  if (comp && currentState && (!currentState.items || !currentState.items.length) && !currentState.settingsOpen) {
+    comp.focus();
+  }
+});
+
+// Live hub clock update without triggering a full DOM pass
+setInterval(() => {
+  const hmEl = document.getElementById('studio-clock-hm');
+  const ampmEl = document.getElementById('studio-clock-ampm');
+  if (!hmEl && !ampmEl) return;
+  const { hm, meridiem } = getHubClockInfo();
+  if (hmEl && hmEl.textContent !== hm) hmEl.textContent = hm;
+  if (ampmEl && ampmEl.textContent !== meridiem) ampmEl.textContent = meridiem;
+}, 15000);
 
 // Signal Rust WebView host that ESM UI is ready to receive initial UiSnapshot.
 ipc('ready');

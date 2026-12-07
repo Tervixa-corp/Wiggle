@@ -1,4 +1,4 @@
-import { icon, extBadgeHtml } from './icons.js';
+import { icon, extBadgeHtml, logoMarkSvg } from './icons.js';
 
 export function esc(s) {
   return String(s ?? '')
@@ -195,14 +195,14 @@ function renderActivityRow(item, diffState = {}) {
   const diffPath = item.filePath || item.subtitle || '';
   const justOpened = diffState.recentToggleKey === `block:${item.id}` ? ' just-opened' : '';
 
-  return `<div class="tool-row">
+  return `<div class="tool-row${item.expanded ? ' is-open' : ''}${item.failed ? ' is-error' : ''}">
     <button type="button" class="tool-row-toggle" data-action="toggle-block" data-id="${esc(item.id)}">
       <div class="tool-row-head">
-        ${toolGlyphFor(item)}
+        <span class="tool-row-ico">${item.running ? '<span class="agent-spinner"></span>' : item.failed ? icon('xCircle') : toolGlyphFor(item)}</span>
         <span class="act-name">${esc(item.title)}</span>
-        ${item.subtitle && item.subtitle !== statusText ? `<span style="color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(item.subtitle)}</span>` : ''}
+        ${item.subtitle && item.subtitle !== statusText ? `<span class="tool-row-sub">${esc(item.subtitle)}</span>` : ''}
         ${diffs}
-        ${statusText ? `<span class="tool-row-status${item.failed ? ' failure' : ''}">${item.running ? '<span class="agent-spinner"></span> ' : ''}${esc(statusText)}</span>` : ''}
+        ${statusText ? `<span class="tool-row-status${item.running ? ' is-live' : item.failed ? ' failure' : ' is-done'}">${esc(statusText)}</span>` : ''}
         ${hasDetails ? `<span class="tool-row-caret${item.expanded ? ' open' : ''}">${icon('chevronDown')}</span>` : ''}
       </div>
     </button>
@@ -283,13 +283,13 @@ export function renderTranscriptBlocks(items, diffState = {}) {
           ? `<span class="tab-badge"><span class="adds">+${it.diffAdded}</span> <span class="dels">-${it.diffRemoved}</span></span>`
           : '';
       const readyPill = !it.running
-        ? `<span class="tab-badge" style="color:var(--ok);margin-left:auto">${icon('check')} Ready</span>`
-        : `<span class="tab-badge" style="color:var(--brand);margin-left:auto"><span class="agent-spinner"></span> Running</span>`;
+        ? `<span class="tab-badge acts-badge-done">${icon('checkCircle')} Done</span>`
+        : `<span class="tab-badge acts-badge-live"><span class="agent-spinner"></span> Thinking</span>`;
       const justOpened = diffState.recentToggleKey === `turn:${turnId}` ? ' just-opened' : '';
-      html.push(`<div class="acts">
-        <div style="display:flex;align-items:center;gap:8px">
+      html.push(`<div class="acts${open ? ' is-open' : ''}">
+        <div class="acts-head-row">
           <button type="button" class="acts-toggle" data-action="toggle-turn-group" data-turn="${turnId}">
-            <span class="acts-label">${esc(it.title)}</span>
+            <span class="acts-label${it.running ? ' wiggle-shimmer-text' : ''}">${esc(it.title)}</span>
             <span class="acts-caret${open ? ' open' : ''}">${icon('chevronDown')}</span>
           </button>
           ${badgeDiff}
@@ -325,9 +325,13 @@ export function renderTranscriptBlocks(items, diffState = {}) {
       const lastSeg = nonEmptySegs[nonEmptySegs.length - 1];
       const fb = lastSeg.feedback || 0;
       html.push(`<article class="msg assistant" role="article" tabindex="0">
+        <div class="msg-assistant-head">
+          <span class="msg-assistant-badge">${logoMarkSvg(12)}</span>
+          <span class="msg-assistant-author">Wiggle</span>
+        </div>
         <div class="prose">${nonEmptySegs.map(renderProseSegment).join('')}</div>
         <div class="msg-footer">
-          <div class="msg-actions">
+          <div class="msg-actions msg-feedback-pill">
             <button type="button" class="msg-copy" title="Copy response" data-action="copy-text" data-text="${esc(fullText)}">${icon('copy')}</button>
             <button type="button" class="msg-feedback${fb === 1 ? ' active' : ''}" title="Helpful" data-action="thumbs" data-id="${esc(lastSeg.id)}" data-vote="1">${icon('thumbsUp')}</button>
             <button type="button" class="msg-feedback${fb === -1 ? ' active' : ''}" title="Needs work" data-action="thumbs" data-id="${esc(lastSeg.id)}" data-vote="-1">${icon('thumbsDown')}</button>

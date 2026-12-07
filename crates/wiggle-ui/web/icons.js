@@ -1,4 +1,5 @@
 // Lucide 1.75px SVG icons & Wiggle geometric mark helpers.
+import { DOT, LETTER_STROKES, TILE, WORDMARK_W, W_STROKE } from './brand.js';
 
 const SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
 
@@ -67,6 +68,9 @@ export function icon(name, cls = '') {
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
     moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
     shieldCheck: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
+    checkCircle: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+    xCircle: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+    zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
     winMin: '<path d="M5 12h14"/>',
     winMax: '<rect x="5" y="5" width="14" height="14" rx="1.5"/>',
     winRestore: '<rect x="7" y="4" width="12" height="12" rx="1.5"/><path d="M5 8v10a1 1 0 0 0 1 1h10"/>',
@@ -88,6 +92,23 @@ export function wiggleHeroSvg() {
   return `<div class="logo-hero-host">
     <svg class="hero-w-svg" width="84" height="84" viewBox="0 0 76 76" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${WIGGLE_MARK_PATHS}</svg>
   </div>`;
+}
+
+export function wiggleBrandLockupHtml(tilePx = 19) {
+  const s = tilePx / TILE.size;
+  const lockW = (WORDMARK_W * s).toFixed(2);
+  const imgW = (256 * s).toFixed(2);
+  const offPx = (-TILE.x * s).toFixed(2);
+  const svgW = (730 * s).toFixed(2);
+  const svgH = (240 * s).toFixed(2);
+  const paths = LETTER_STROKES.map((st) => `<path d="${st.d}"/>`).join('');
+  return `<span class="studio-brand-lockup" data-brand-lockup="1" style="width:${lockW}px;height:${tilePx}px">
+    <img class="studio-brand-tile" src="/assets/wiggle-icon.png" alt="" draggable="false" style="width:${imgW}px;height:${imgW}px;left:${offPx}px;top:${offPx}px" />
+    <svg class="studio-brand-letters" viewBox="0 0 730 240" width="${svgW}" height="${svgH}" aria-hidden="true">
+      <g fill="none" stroke="currentColor" stroke-width="${W_STROKE}" stroke-linecap="round" stroke-linejoin="round">${paths}</g>
+      <circle cx="${DOT.x.toFixed(2)}" cy="${DOT.y.toFixed(2)}" r="${DOT.r}" fill="currentColor" />
+    </svg>
+  </span>`;
 }
 
 export function extBadgeHtml(ext, isFolder) {

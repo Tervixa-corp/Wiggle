@@ -420,7 +420,10 @@ pub fn wire_sessions(ui: &AppWindow, app: &Rc<RefCell<App>>) {
             let res = state.store.toggle_archive(idx);
             if res && state.active == idx {
                 if let Some(next_idx) = state.store.sessions.iter().position(|s| !s.archived) {
-                    state.active = next_idx;
+                    switch_to_session(&mut state, &ui, next_idx, true);
+                } else {
+                    let ws = state.settings.workspace();
+                    open_new_session_in(&mut state, &ui, ws, "New session");
                 }
             }
             state.persist_sessions();

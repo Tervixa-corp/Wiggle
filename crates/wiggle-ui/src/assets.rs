@@ -70,12 +70,23 @@ mod tests {
         assert!(!html.is_empty());
 
         for (p, expected) in [
+            ("/assets/splash.css", "text/css"),
+            ("/assets/studio.css", "text/css"),
+            ("/assets/wiggle-icon.png", "image/png"),
             ("/assets/wiggle_overrides.css", "text/css"),
+            ("/assets/redesign.css", "text/css"),
+            ("/brand.js", "application/javascript"),
+            ("/splash.js", "application/javascript"),
+            ("/motion.js", "application/javascript"),
             ("/app.js", "application/javascript"),
             ("/icons.js", "application/javascript"),
             ("/markdown.js", "application/javascript"),
             ("/explorer.js", "application/javascript"),
             ("/overlays.js", "application/javascript"),
+            ("/fonts/manrope/manrope-latin-500-normal.woff2", "font/woff2"),
+            ("/fonts/manrope/manrope-latin-700-normal.woff2", "font/woff2"),
+            ("/fonts/jetbrains-mono/jetbrains-mono-latin-400-normal.woff2", "font/woff2"),
+            ("/fonts/jetbrains-mono/jetbrains-mono-latin-500-normal.woff2", "font/woff2"),
         ] {
             let (bytes, mime) = lookup(p).unwrap_or_else(|| panic!("missing asset {p}"));
             assert!(mime.contains(expected), "{p} got {mime}");

@@ -12,6 +12,8 @@ pub mod chrome {
         _frame: crate::core::palette::Palette,
     ) {
     }
+    pub fn reveal_maximized() {}
+    pub fn set_splash_active(_active: bool) {}
     pub fn minimize() {}
     pub fn toggle_maximize() {}
     pub fn close() {}

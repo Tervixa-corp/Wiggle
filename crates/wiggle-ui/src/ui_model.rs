@@ -693,6 +693,12 @@ pub struct UiSnapshot {
     pub settings_query: SharedString,
     pub browser_url: SharedString,
     pub npx_available: bool,
+    pub boot_ready: bool,
+    pub boot_engine_ready: bool,
+    pub boot_env_ready: bool,
+    pub boot_workspace_ready: bool,
+    pub boot_stage_label: SharedString,
+    pub boot_progress: i32,
 }
 
 impl Default for UiSnapshot {
@@ -843,6 +849,12 @@ impl Default for UiSnapshot {
             settings_query: SharedString::default(),
             browser_url: SharedString::default(),
             npx_available: false,
+            boot_ready: false,
+            boot_engine_ready: false,
+            boot_env_ready: false,
+            boot_workspace_ready: false,
+            boot_stage_label: "starting wiggle engine · loading skills & mcp".into(),
+            boot_progress: 12,
         }
     }
 }
@@ -1157,47 +1169,57 @@ impl AppWindow {
 
         let mut inner = self.inner.borrow_mut();
         let d = &mut inner.data;
-        let mut changed = true;
+        let mut changed = false;
+        macro_rules! set_if_diff {
+            ($field:expr, $val:expr) => {{
+                let nv = $val;
+                if $field != nv {
+                    $field = nv;
+                    changed = true;
+                }
+            }};
+        }
         match prop {
-            "query" => d.query = s(v),
-            "composer" => d.composer = s(v),
-            "modelQuery" | "model_query" => d.model_query = s(v),
-            "fileFilter" | "file_filter" => d.file_filter = s(v),
-            "changesFilter" | "changes_filter" => d.changes_filter = s(v),
-            "newFileOpen" | "new_file_open" => d.new_file_open = b(v),
-            "newFileName" | "new_file_name" => d.new_file_name = s(v),
-            "shellInput" | "shell_input" => d.shell_input = s(v),
-            "apiProviderId" | "api_provider_id" => d.api_provider_id = s(v),
-            "apiKeyValue" | "api_key_value" => d.api_key_value = s(v),
-            "newMcpName" | "new_mcp_name" => d.new_mcp_name = s(v),
-            "newMcpUrl" | "new_mcp_url" => d.new_mcp_url = s(v),
-            "newMcpTransport" | "new_mcp_transport" => d.new_mcp_transport = s(v),
-            "newSkillName" | "new_skill_name" => d.new_skill_name = s(v),
-            "newSkillDesc" | "new_skill_desc" => d.new_skill_desc = s(v),
-            "newSkillBody" | "new_skill_body" => d.new_skill_body = s(v),
-            "diffCommentTarget" | "diff_comment_target" => d.diff_comment_target = s(v),
-            "diffCommentDraft" | "diff_comment_draft" => d.diff_comment_draft = s(v),
-            "diffSplitView" | "diff_split_view" => d.diff_split_view = b(v),
-            "repoInstructionsFile" | "repo_instructions_file" => d.repo_instructions_file = s(v),
-            "repoInstructionsPreview" | "repo_instructions_preview" => d.repo_instructions_preview = s(v),
-            "settingsQuery" | "settings_query" => d.settings_query = s(v),
-            "sidebarOpen" | "sidebar_open" => d.sidebar_open = b(v),
-            "auxOpen" | "aux_open" => d.aux_open = b(v),
-            "rightTab" | "right_tab" => d.right_tab = i(v),
-            "settingsOpen" | "settings_open" => d.settings_open = b(v),
-            "settingsSection" | "settings_section" => d.settings_section = i(v),
-            "projectPickerOpen" | "project_picker_open" => d.project_picker_open = b(v),
-            "helpModalOpen" | "help_modal_open" => d.help_modal_open = b(v),
-            "slashMenuOpen" | "slash_menu_open" => d.slash_menu_open = b(v),
-            "mentionMenuOpen" | "mention_menu_open" => d.mention_menu_open = b(v),
-            "modelPickerOpen" | "model_picker_open" => d.model_picker_open = b(v),
-            "renamingId" | "renaming_id" => d.renaming_id = i(v),
-            "layoutMode" | "layout_mode" => d.layout_mode = i(v),
+            "query" => set_if_diff!(d.query, s(v)),
+            "composer" => set_if_diff!(d.composer, s(v)),
+            "modelQuery" | "model_query" => set_if_diff!(d.model_query, s(v)),
+            "fileFilter" | "file_filter" => set_if_diff!(d.file_filter, s(v)),
+            "changesFilter" | "changes_filter" => set_if_diff!(d.changes_filter, s(v)),
+            "newFileOpen" | "new_file_open" => set_if_diff!(d.new_file_open, b(v)),
+            "newFileName" | "new_file_name" => set_if_diff!(d.new_file_name, s(v)),
+            "shellInput" | "shell_input" => set_if_diff!(d.shell_input, s(v)),
+            "apiProviderId" | "api_provider_id" => set_if_diff!(d.api_provider_id, s(v)),
+            "apiKeyValue" | "api_key_value" => set_if_diff!(d.api_key_value, s(v)),
+            "newMcpName" | "new_mcp_name" => set_if_diff!(d.new_mcp_name, s(v)),
+            "newMcpUrl" | "new_mcp_url" => set_if_diff!(d.new_mcp_url, s(v)),
+            "newMcpTransport" | "new_mcp_transport" => set_if_diff!(d.new_mcp_transport, s(v)),
+            "newSkillName" | "new_skill_name" => set_if_diff!(d.new_skill_name, s(v)),
+            "newSkillDesc" | "new_skill_desc" => set_if_diff!(d.new_skill_desc, s(v)),
+            "newSkillBody" | "new_skill_body" => set_if_diff!(d.new_skill_body, s(v)),
+            "diffCommentTarget" | "diff_comment_target" => set_if_diff!(d.diff_comment_target, s(v)),
+            "diffCommentDraft" | "diff_comment_draft" => set_if_diff!(d.diff_comment_draft, s(v)),
+            "diffSplitView" | "diff_split_view" => set_if_diff!(d.diff_split_view, b(v)),
+            "repoInstructionsFile" | "repo_instructions_file" => set_if_diff!(d.repo_instructions_file, s(v)),
+            "repoInstructionsPreview" | "repo_instructions_preview" => set_if_diff!(d.repo_instructions_preview, s(v)),
+            "settingsQuery" | "settings_query" => set_if_diff!(d.settings_query, s(v)),
+            "sidebarOpen" | "sidebar_open" => set_if_diff!(d.sidebar_open, b(v)),
+            "auxOpen" | "aux_open" => set_if_diff!(d.aux_open, b(v)),
+            "rightTab" | "right_tab" => set_if_diff!(d.right_tab, i(v)),
+            "settingsOpen" | "settings_open" => set_if_diff!(d.settings_open, b(v)),
+            "settingsSection" | "settings_section" => set_if_diff!(d.settings_section, i(v)),
+            "projectPickerOpen" | "project_picker_open" => set_if_diff!(d.project_picker_open, b(v)),
+            "helpModalOpen" | "help_modal_open" => set_if_diff!(d.help_modal_open, b(v)),
+            "slashMenuOpen" | "slash_menu_open" => set_if_diff!(d.slash_menu_open, b(v)),
+            "mentionMenuOpen" | "mention_menu_open" => set_if_diff!(d.mention_menu_open, b(v)),
+            "modelPickerOpen" | "model_picker_open" => set_if_diff!(d.model_picker_open, b(v)),
+            "renamingId" | "renaming_id" => set_if_diff!(d.renaming_id, i(v)),
+            "layoutMode" | "layout_mode" => set_if_diff!(d.layout_mode, i(v)),
             "focusedControl" | "focused_control" => {
                 d.focused_control = s(v);
                 d.focus_seq += 1;
+                changed = true;
             }
-            _ => changed = false,
+            _ => {}
         }
         if changed && mark_dirty {
             inner.dirty = true;
@@ -1512,6 +1534,12 @@ impl AppWindow {
     prop_acc!(get_settings_query, set_settings_query, settings_query, SharedString);
     prop_acc!(get_browser_url, set_browser_url, browser_url, SharedString);
     prop_acc!(get_npx_available, set_npx_available, npx_available, bool);
+    prop_acc!(get_boot_ready, set_boot_ready, boot_ready, bool);
+    prop_acc!(get_boot_engine_ready, set_boot_engine_ready, boot_engine_ready, bool);
+    prop_acc!(get_boot_env_ready, set_boot_env_ready, boot_env_ready, bool);
+    prop_acc!(get_boot_workspace_ready, set_boot_workspace_ready, boot_workspace_ready, bool);
+    prop_acc!(get_boot_stage_label, set_boot_stage_label, boot_stage_label, SharedString);
+    prop_acc!(get_boot_progress, set_boot_progress, boot_progress, i32);
 
     // --- Callbacks ---
     cb_0!(on_start_drag, invoke_start_drag, start_drag);

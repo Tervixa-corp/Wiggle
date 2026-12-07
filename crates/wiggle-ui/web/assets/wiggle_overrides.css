@@ -13,6 +13,19 @@
 :root {
   --font-sans: "Google Sans Flex", "Google Sans", "Samsung Color Emoji", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
   --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, "Samsung Color Emoji", monospace;
+  --warning: var(--warn);
+}
+
+:root[data-theme="light"] {
+  --bubble: var(--surface-2);
+}
+
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
 html, body, #root {
@@ -1527,7 +1540,6 @@ html, body, #root {
   button
 ) {
   box-shadow: none !important;
-  border-bottom-color: var(--border) !important;
 }
 
 :root[data-theme] :where(button, [role=button], a, summary):where(:active) {
@@ -1544,14 +1556,22 @@ html, body, #root {
   .composer-box,
   .followup-chip,
   .suggested-prompt
-):where(:focus, :focus-visible, :focus-within) {
-  box-shadow: none !important;
-  outline: none;
+):where(:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .workspace-frame,
 .workspace-frame-edge {
   box-shadow: none !important;
+}
+
+.workspace-frame-edge {
+  z-index: 15 !important;
+}
+
+.composer:has(.context-popover) {
+  z-index: 45;
 }
 
 /* ==========================================================================
@@ -1742,7 +1762,6 @@ html, body, #root {
 /* Bouncy Morph + Blur Sidebar Collapse / Expand */
 .desktop-shell .project-sidebar {
   overflow: hidden;
-  contain: layout style;
   transition:
     width 540ms var(--ease-spring-soft),
     opacity 420ms ease,
@@ -1761,11 +1780,9 @@ html, body, #root {
 
 .desktop-shell .explorer {
   overflow: hidden;
-  contain: layout style;
   transition:
     width 540ms var(--ease-spring-soft),
     flex-basis 540ms var(--ease-spring-soft),
-    min-width 540ms var(--ease-spring-soft),
     border-left-color 360ms ease;
   will-change: width, flex-basis;
 }
@@ -1830,12 +1847,13 @@ html, body, #root {
 .picker-menu,
 .slash-menu,
 .context-usage-popover,
+.context-popover,
 .composer-attachment-options {
   animation: wigglePopMorphIn 400ms cubic-bezier(0.22, 1, 0.36, 1);
   transform-origin: top center;
 }
 .modal-backdrop {
-  background: rgba(0, 0, 0, 0.52);
+  background: var(--scrim);
   backdrop-filter: blur(8px);
   animation: wiggleBackdropIn 440ms ease-out;
 }
@@ -1915,7 +1933,7 @@ html, body, #root {
 }
 
 .desktop-shell :where(.new-tab-item, .header-menu-item, .slash-item, .settings-sidebar nav button):hover {
-  transform: translate3d(4px, 0, 0) scale(1.015);
+  transform: translate3d(0, -1px, 0);
 }
 .desktop-shell :where(.followup-chip, .suggested-prompt, .scroll-bottom-btn):hover {
   transform: translate3d(0, -3px, 0) scale(1.02);
@@ -2041,10 +2059,10 @@ html, body, #root {
 
 /* Left Sidebar: Session Hover Actions (Morph + Blur + Slide) & Streak Pills */
 .desktop-shell .sidebar-thread:hover {
-  transform: translate3d(3px, 0, 0);
+  background-color: var(--surface-2);
 }
 .desktop-shell .sidebar-project-head:hover {
-  transform: translate3d(2px, 0, 0);
+  color: var(--text);
 }
 .desktop-shell .sidebar-thread-actions,
 .desktop-shell .sidebar-project-actions {
@@ -2087,7 +2105,7 @@ html, body, #root {
 /* Right Sidebar: Files, Changes, Cards, Progress Bars & Skills */
 .desktop-shell .file-row:hover,
 .desktop-shell .change-file-row:hover {
-  transform: translate3d(4px, 0, 0);
+  background-color: var(--surface-2);
 }
 .desktop-shell .file-row:active,
 .desktop-shell .change-file-row:active {
@@ -2281,7 +2299,7 @@ html, body, #root {
 }
 
 .local-browser-addr:focus-within {
-  border-color: var(--text-muted);
+  border-color: var(--muted);
 }
 
 .local-browser-addr input {
@@ -2312,10 +2330,10 @@ html, body, #root {
   gap: 5px;
   height: 22px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--surface-2);
-  color: var(--text-muted);
+  color: var(--muted);
   font-family: var(--font-mono);
   font-size: 11px;
   white-space: nowrap;
@@ -2325,7 +2343,7 @@ html, body, #root {
 .local-browser-site-pill:hover,
 .local-browser-site-pill.active {
   color: var(--text);
-  border-color: var(--text-muted);
+  border-color: var(--muted);
 }
 
 .local-browser-stage {
@@ -2350,14 +2368,14 @@ html, body, #root {
   height: 100%;
   flex: 1;
   border: 0;
-  background: #ffffff;
+  background: var(--bg);
 }
 
 .local-browser-stage.is-mobile .local-browser-frame {
   width: 390px;
   max-width: 100%;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
 }
 
 .local-browser-home {
@@ -2382,7 +2400,7 @@ html, body, #root {
 
 .local-browser-overview-drawer {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   padding: 10px 12px;
 }
@@ -2391,13 +2409,19 @@ html, body, #root {
   cursor: pointer;
   font-size: var(--font-size-ui);
   font-weight: 500;
-  color: var(--text-muted);
+  color: var(--muted);
   user-select: none;
 }
 
 .local-browser-overview-drawer[open] > summary {
   margin-bottom: 10px;
   color: var(--text);
+}
+
+html, body, #root, .desktop-shell,
+.messages, .explorer-content, .settings-content,
+.project-sidebar-list, .local-browser-stage, pre {
+  overscroll-behavior: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

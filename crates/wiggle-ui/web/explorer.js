@@ -219,27 +219,40 @@ function renderChanges(s, recentToggleKey = '') {
 function renderUsageTab(s) {
   return `<div class="settings-content" style="padding:16px">
     <div style="display:flex;flex-direction:column;gap:12px">
-      <div class="control-card" style="padding:14px;border-radius:var(--radius-md);background:var(--surface-2);border:1px solid var(--border)">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-          <strong style="font-size:var(--font-size-body)">Daily Activity</strong>
+      <div class="kpi-grid">
+        <div class="kpi-tile">
+          <span class="kpi-label">Today</span>
+          <span class="kpi-val">${esc(s.dailyHoursLabel || '0m')}</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Streak</span>
+          <span class="kpi-val">${s.streakDays || 0}d</span>
+        </div>
+        <div class="kpi-tile">
+          <span class="kpi-label">Quota left</span>
+          <span class="kpi-val">${s.usageRemaining >= 0 ? s.usageRemaining + '%' : '∞'}</span>
+        </div>
+      </div>
+      <div class="control-card overview-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">
+          <strong style="font-size:var(--font-size-body)">Session Timer</strong>
           <button type="button" class="btn" style="min-height:26px;margin:0;padding:0 10px" data-action="toggle-session-pause">${s.sessionPaused ? 'Resume Timer' : 'Pause Timer'}</button>
         </div>
-        <div style="font-size:var(--font-size-display);font-weight:600">${esc(s.dailyHoursLabel)}</div>
-        <div style="font-size:var(--font-size-label);color:var(--muted);margin-top:4px">${esc(s.usageTip)}</div>
+        <div style="font-size:var(--font-size-label);color:var(--muted)">${esc(s.usageTip)}</div>
       </div>
-      <div class="control-card" style="padding:14px;border-radius:var(--radius-md);background:var(--surface-2);border:1px solid var(--border)">
-        <strong style="font-size:var(--font-size-ui);display:block;margin-bottom:8px">Weekly Streak (${s.streakDays || 0} days)</strong>
+      <div class="control-card overview-card">
+        <strong style="font-size:var(--font-size-ui);display:block;margin-bottom:4px">Weekly Activity (${s.streakDays || 0} days)</strong>
         <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">
-          ${(s.weekDays || []).map((d) => `<div style="text-align:center;padding:6px 2px;border-radius:6px;background:${d.active ? 'color-mix(in srgb, #f59e0b 20%, transparent)' : 'var(--raised)'};color:${d.active ? '#f59e0b' : 'var(--faint)'};font-size:var(--font-size-label)">
+          ${(s.weekDays || []).map((d) => `<div style="text-align:center;padding:7px 2px;border-radius:var(--r-sm);background:${d.active ? 'color-mix(in srgb, var(--warn) 18%, transparent)' : 'var(--raised)'};color:${d.active ? 'var(--warning-text)' : 'var(--faint)'};border:1px solid var(--border);font-size:var(--font-size-label)">
             <div style="font-weight:600">${esc(d.label)}</div>
-            <div style="font-size:10px">${d.count}</div>
+            <div style="font-size:10px;font-variant-numeric:tabular-nums">${d.count}</div>
           </div>`).join('')}
         </div>
       </div>
-      <div class="control-card" style="padding:14px;border-radius:var(--radius-md);background:var(--surface-2);border:1px solid var(--border)">
-        <div style="display:flex;justify-content:space-between;font-size:var(--font-size-ui);margin-bottom:6px">
-          <span>Session Quota</span>
-          <span>${s.usageRemaining >= 0 ? s.usageRemaining + '%' : 'Unlimited'}</span>
+      <div class="control-card overview-card">
+        <div style="display:flex;justify-content:space-between;font-size:var(--font-size-ui)">
+          <span>Daily Allowance</span>
+          <strong style="font-variant-numeric:tabular-nums">${s.usageUsed || 0} / ${s.usageLimit || 200}</strong>
         </div>
         <div class="quota-progress"><span style="width:${s.usageRemaining >= 0 ? s.usageRemaining : 100}%"></span></div>
       </div>
@@ -277,17 +290,19 @@ function renderSkillsTab(s) {
 
 function renderNewTab() {
   const items = [
-    { id: 0, label: 'Local browser', ico: 'globe' },
-    { id: 1, label: 'Files', ico: 'folder' },
-    { id: 2, label: 'Terminal', ico: 'terminal' },
-    { id: 3, label: 'Changes', ico: 'gitBranch' },
-    { id: 5, label: 'Artifacts', ico: 'fileText' },
+    { id: 0, label: 'Local browser', sub: 'WebView2 & Google Search', ico: 'globe' },
+    { id: 1, label: 'Files', sub: 'Browse workspace tree', ico: 'folder' },
+    { id: 2, label: 'Terminal', sub: 'Interactive ConPTY shell', ico: 'terminal' },
+    { id: 3, label: 'Changes', sub: 'Git diff & stage review', ico: 'gitBranch' },
+    { id: 4, label: 'Usage', sub: 'Daily hours & quota', ico: 'barChart' },
+    { id: 5, label: 'Skills', sub: 'Commands & agent skills', ico: 'bookOpen' },
   ];
   return `<div class="new-tab-launcher">
     <div class="new-tab-list">
       ${items.map((it) => `<button type="button" class="new-tab-item" data-action="switch-right-tab" data-id="${it.id}">
         <span class="new-tab-item-ico">${icon(it.ico)}</span>
         <span class="new-tab-item-label">${esc(it.label)}</span>
+        <span class="new-tab-item-sub">${esc(it.sub)}</span>
       </button>`).join('')}
     </div>
   </div>`;

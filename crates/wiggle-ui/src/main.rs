@@ -366,6 +366,13 @@ struct App {
     repo_instructions_file: String,
     repo_instructions_text: String,
     settings_query: String,
+    boot_engine_connected: bool,
+    boot_engine_ready: bool,
+    boot_env_ready: bool,
+    boot_git_ready: bool,
+    boot_changes_ready: bool,
+    boot_completed: bool,
+    boot_started_at: Instant,
     bg_tx: Sender<BgTaskEvent>,
     bg_rx: Receiver<BgTaskEvent>,
 }
@@ -1475,12 +1482,23 @@ fn spawn_env_info_refresh(tx: Sender<BgTaskEvent>, root: PathBuf) {
             core::opencode_info::ensure_default_ai_browser_mcp();
         });
         let bin = engine::acp::engine_binary();
-        let (_engine_bin_path, engine_version) =
-            core::opencode_info::opencode_diagnostic_summary(&bin);
-        let providers = core::opencode_info::list_providers(&bin);
-        let mcp = core::opencode_info::list_mcp_servers(&bin);
-        let skills = core::opencode_info::discover_skills(&root);
-        let npx_available = core::opencode_info::npx_available();
+        let (providers, mcp, skills, (_engine_bin_path, engine_version), npx_available) =
+            std::thread::scope(|scope| {
+                let diag_h = scope.spawn(|| core::opencode_info::opencode_diagnostic_summary(&bin));
+                let prov_h = scope.spawn(|| core::opencode_info::list_providers(&bin));
+                let mcp_h = scope.spawn(|| core::opencode_info::list_mcp_servers(&bin));
+                let skill_h = scope.spawn(|| core::opencode_info::discover_skills(&root));
+                let npx_h = scope.spawn(core::opencode_info::npx_available);
+                (
+                    prov_h.join().unwrap_or_default(),
+                    mcp_h.join().unwrap_or_default(),
+                    skill_h.join().unwrap_or_default(),
+                    diag_h
+                        .join()
+                        .unwrap_or_else(|_| (bin.display().to_string(), "unavailable".to_string())),
+                    npx_h.join().unwrap_or(false),
+                )
+            });
         let _ = tx.send(BgTaskEvent::EnvInfoLoaded {
             providers,
             mcp,
@@ -1555,17 +1573,67 @@ fn sync_usage_telemetry_to_ui(ui: &AppWindow, session_id: Option<&str>) {
         })
         .collect();
     ui.set_week_days(ModelRc::new(VecModel::from(week)));
+    let _ = session_id;
+}
 
-    if let Some(sid) = session_id {
-        let todos: Vec<crate::TodoRow> = core::usage::read_session_todos(sid)
-            .into_iter()
-            .map(|t| crate::TodoRow {
-                content: t.content.into(),
-                status: t.status.into(),
-            })
-            .collect();
-        ui.set_todos(ModelRc::new(VecModel::from(todos)));
+fn sync_boot_state(ui: &AppWindow, app: &mut App) {
+    let engine_done = app.boot_engine_ready;
+    let env_done = app.boot_env_ready;
+    let ws_done = app.boot_git_ready && app.boot_changes_ready;
+    let timed_out = app.boot_started_at.elapsed().as_secs() >= 20;
+    let all_ready = app.boot_completed || (engine_done && env_done && ws_done) || timed_out;
+    if all_ready {
+        app.boot_completed = true;
     }
+
+    let mut pct: i32 = 12;
+    if engine_done {
+        pct += 36;
+    } else if app.boot_engine_connected {
+        pct += 18;
+    }
+    if env_done {
+        pct += 32;
+    }
+    if app.boot_git_ready {
+        pct += 10;
+    }
+    if app.boot_changes_ready {
+        pct += 10;
+    }
+    if all_ready {
+        pct = 100;
+    } else {
+        pct = pct.min(96);
+    }
+
+    let skill_cnt = app.skills.len();
+    let mcp_cnt = app.mcp_servers.len();
+    let prov_cnt = app.providers.len();
+    let label = if all_ready {
+        if engine_done && env_done && ws_done {
+            format!("workspace ready · {skill_cnt} skills · {mcp_cnt} mcp · {prov_cnt} providers")
+        } else {
+            "workspace ready".to_string()
+        }
+    } else if env_done && !engine_done {
+        format!("loaded {skill_cnt} skills · {mcp_cnt} mcp · starting engine")
+    } else if engine_done && !env_done {
+        "engine ready · loading skills & mcp servers".to_string()
+    } else if engine_done && env_done {
+        format!("loaded {skill_cnt} skills · {mcp_cnt} mcp · indexing workspace")
+    } else if app.boot_engine_connected {
+        "warming acp session · loading skills & mcp".to_string()
+    } else {
+        "starting wiggle engine · loading skills & mcp".to_string()
+    };
+
+    ui.set_boot_engine_ready(engine_done);
+    ui.set_boot_env_ready(env_done);
+    ui.set_boot_workspace_ready(ws_done);
+    ui.set_boot_ready(all_ready);
+    ui.set_boot_stage_label(label.into());
+    ui.set_boot_progress(pct);
 }
 
 fn sync_permission(ui: &AppWindow, app: &App) {
@@ -2635,6 +2703,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return engine_selftest();
     }
 
+    // Disable Chromium/WebView2 elastic overscroll bounce so trackpad scrolling stays locked to app bounds.
+    let existing_wv_args = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    if !existing_wv_args.contains("ElasticOverscroll") {
+        let next_args = if existing_wv_args.trim().is_empty() {
+            "--disable-features=ElasticOverscroll".to_string()
+        } else {
+            format!("{existing_wv_args} --disable-features=ElasticOverscroll")
+        };
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", next_args);
+    }
+
     let mut settings = core::settings::Settings::load();
     // The workbench has a single shell now; the legacy theme value is kept only
     // so an old settings.json still loads cleanly.
@@ -2734,6 +2813,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         repo_instructions_file: "WIGGLE.md".to_string(),
         repo_instructions_text: String::new(),
         settings_query: String::new(),
+        boot_engine_connected: false,
+        boot_engine_ready: false,
+        boot_env_ready: false,
+        boot_git_ready: false,
+        boot_changes_ready: false,
+        boot_completed: false,
+        boot_started_at: Instant::now(),
     }));
 
     let ui = AppWindow::new()?;
@@ -2775,6 +2861,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         refresh(&ui, &app.borrow());
         sync_usage_telemetry_to_ui(&ui, app.borrow().active_session_id());
+        sync_boot_state(&ui, &mut app.borrow_mut());
         if let Some(warning) = startup_warning {
             show_notice(&ui, &warning, true);
         }
@@ -2850,7 +2937,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "wiggle://localhost/index.html"
     };
     let webview = wry::WebViewBuilder::new()
-        .with_background_color((15, 15, 15, 255))
+        .with_background_color((3, 3, 4, 255))
         .with_custom_protocol("wiggle".into(), move |_webview_id, req| {
             assets::handle_protocol_request(req)
         })
@@ -2990,21 +3077,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     let mut active_el = None;
                     let active_key = state.active_key.clone();
-                    for (rt_key, rt) in &mut state.runtimes {
-                        if let (Some(started), Some(wid)) =
-                            (rt.turn_started_at, rt.active_working_id.clone())
+                    for (rt_key, rt) in &state.runtimes {
+                        if let (Some(started), Some(_wid)) =
+                            (rt.turn_started_at, rt.active_working_id.as_ref())
                         {
                             let s = format_duration(started.elapsed().as_secs());
-                            let label = if rt.compacting_turn {
-                                format!("Compacting context… · {s}")
-                            } else {
-                                format!("Working for {s}")
-                            };
-                            if let Some(b) = rt.blocks.iter_mut().find(|b| b.id == wid) {
-                                if b.title != label {
-                                    b.title = label;
-                                }
-                            }
                             if rt_key == &active_key {
                                 active_el = Some(if rt.compacting_turn {
                                     format!("Compacting · {s}")
@@ -3080,6 +3157,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         BgTaskEvent::ChangesLoaded { root, items } => {
                             let mut state = app.borrow_mut();
+                            state.boot_changes_ready = true;
                             if root == state.settings.workspace() {
                                 apply_changes_to_ui(&ui, &mut state, items);
                             }
@@ -3094,6 +3172,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             repo_instructions,
                         } => {
                             let mut state = app.borrow_mut();
+                            state.boot_git_ready = true;
                             if root == state.settings.workspace() {
                                 state.branch = branch;
                                 state.git_branch_list = branches;
@@ -3149,6 +3228,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             npx_available,
                         } => {
                             let mut state = app.borrow_mut();
+                            state.boot_env_ready = true;
                             state.providers = providers;
                             state.mcp_servers = mcp;
                             state.skills = skills;
@@ -3212,7 +3292,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .collect()
                 };
                 if drained.is_empty() {
-                    if changed_ui || app.borrow().active_rt().turn_started_at.is_some() {
+                    let needs_boot_tick = !app.borrow().boot_completed;
+                    if needs_boot_tick {
+                        sync_boot_state(&ui, &mut app.borrow_mut());
+                    }
+                    if changed_ui || needs_boot_tick {
                         refresh(&ui, &app.borrow());
                     }
                     return;
@@ -3236,6 +3320,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     version,
                                     supports_steering,
                                 } => {
+                                    state.boot_engine_connected = true;
                                     let display_agent = if agent.to_ascii_lowercase().contains("opencode") {
                                         "Wiggle Engine"
                                     } else {
@@ -3256,6 +3341,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     config,
                                     replayed,
                                 } => {
+                                    state.boot_engine_ready = true;
                                     let effort_pref = state.settings.effort.trim().to_string();
                                     let rt_cwd = state
                                         .runtime(&current_key)
@@ -3863,6 +3949,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     }
                                 }
                                 EngineEvent::Failed(err) => {
+                                    state.boot_engine_ready = true;
                                     let msg = turn_failure_notice(&state, &err);
                                     let label = state.session_label(&current_key);
                                     state.push_notification(
@@ -3874,10 +3961,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         rt.last_error = err;
                                         rt.turn_started_at = None;
                                         rt.active_working_id = None;
+                                        for b in &mut rt.blocks {
+                                            b.running = false;
+                                        }
                                         rt.permissions.clear();
                                         rt.turns.failed();
                                     }
                                     if is_active {
+                                        ui.set_elapsed_label("".into());
                                         notice = Some((msg, true));
                                         status = Some("Engine error".to_string());
                                     } else {
@@ -3885,6 +3976,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     }
                                 }
                                 EngineEvent::Exited => {
+                                    state.boot_engine_ready = true;
                                     let label = state.session_label(&current_key);
                                     state.push_notification(
                                         &format!("Engine stopped · {label}"),
@@ -3897,10 +3989,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                         rt.last_error = "Engine stopped".into();
                                         rt.turn_started_at = None;
                                         rt.active_working_id = None;
+                                        for b in &mut rt.blocks {
+                                            b.running = false;
+                                        }
                                         rt.permissions.clear();
                                         rt.turns.failed();
                                     }
                                     if is_active {
+                                        ui.set_elapsed_label("".into());
                                         notice = Some((
                                             "Engine stopped — click Restart Engine or reopen Tervixa Wiggle."
                                                 .to_string(),
@@ -3935,6 +4031,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 if let Some((text, is_error)) = notice {
                     show_notice(&ui, &text, is_error);
+                }
+                if !app.borrow().boot_completed {
+                    if app.borrow().boot_started_at.elapsed().as_millis() >= 1500 {
+                        platform::chrome::reveal_maximized();
+                    }
+                    sync_boot_state(&ui, &mut app.borrow_mut());
                 }
                 refresh(&ui, &app.borrow());
         })
@@ -3984,7 +4086,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tick_usage();
             }
             tao::event::Event::UserEvent(UserEvent::Ipc(raw)) => {
-                let _ = ui.dispatch_ipc_json(&raw);
+                if raw.contains("\"splash_ready\"") {
+                    platform::chrome::reveal_maximized();
+                } else if raw.contains("\"splash_done\"") {
+                    platform::chrome::set_splash_active(false);
+                } else {
+                    let _ = ui.dispatch_ipc_json(&raw);
+                }
             }
             tao::event::Event::UserEvent(UserEvent::BrowserNav(url)) => {
                 if url != "about:blank" {
@@ -4104,6 +4212,13 @@ mod tests {
             repo_instructions_file: "WIGGLE.md".to_string(),
             repo_instructions_text: String::new(),
             settings_query: String::new(),
+            boot_engine_connected: true,
+            boot_engine_ready: true,
+            boot_env_ready: true,
+            boot_git_ready: true,
+            boot_changes_ready: true,
+            boot_completed: true,
+            boot_started_at: Instant::now(),
         }
     }
 
@@ -4470,5 +4585,38 @@ mod tests {
             scrub_engine_brand_for_ui("✓ clean UTF-8 · opencode check"),
             "✓ clean UTF-8 · Wiggle Engine check"
         );
+    }
+
+    #[test]
+    fn sync_boot_state_tracks_engine_skills_mcp_and_workspace() {
+        let ui = AppWindow::new().expect("AppWindow");
+        let mut app = test_app();
+        app.boot_engine_connected = false;
+        app.boot_engine_ready = false;
+        app.boot_env_ready = false;
+        app.boot_git_ready = false;
+        app.boot_changes_ready = false;
+        app.boot_completed = false;
+        sync_boot_state(&ui, &mut app);
+        assert!(!ui.get_boot_ready());
+        assert_eq!(ui.get_boot_progress(), 12);
+
+        app.boot_engine_connected = true;
+        app.boot_env_ready = true;
+        sync_boot_state(&ui, &mut app);
+        assert!(!ui.get_boot_ready());
+        assert!(ui.get_boot_env_ready());
+        assert!(!ui.get_boot_engine_ready());
+        assert_eq!(ui.get_boot_progress(), 62);
+
+        app.boot_engine_ready = true;
+        app.boot_git_ready = true;
+        app.boot_changes_ready = true;
+        sync_boot_state(&ui, &mut app);
+        assert!(ui.get_boot_ready());
+        assert!(ui.get_boot_engine_ready());
+        assert!(ui.get_boot_workspace_ready());
+        assert_eq!(ui.get_boot_progress(), 100);
+        assert!(ui.get_boot_stage_label().as_str().contains("workspace ready"));
     }
 }
