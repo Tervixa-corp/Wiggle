@@ -25,6 +25,13 @@ jobs:
           Copy-Item crates/wiggle-ui/target/release/wiggle-ui.exe "packaging/stage/Tervixa Wiggle.exe" -Force
           Copy-Item packaging/icon.ico packaging/stage/icon.ico -Force
           Copy-Item LICENSE packaging/stage/LICENSE -Force
+          $ocZip = "$env:TEMP\opencode-windows-x64.zip"
+          $ocExtract = "$env:TEMP\opencode-extract"
+          Invoke-WebRequest -Uri "https://github.com/anomalyco/opencode/releases/latest/download/opencode-windows-x64.zip" -OutFile $ocZip
+          Expand-Archive -Path $ocZip -DestinationPath $ocExtract -Force
+          $ocExe = Get-ChildItem -Path $ocExtract -Filter "opencode.exe" -Recurse | Select-Object -First 1
+          if (-not $ocExe) { throw "opencode.exe not found inside opencode-windows-x64.zip" }
+          Copy-Item $ocExe.FullName "packaging/stage/opencode.exe" -Force
           New-Item -ItemType Directory -Path releases -Force | Out-Null
           makensis packaging/wiggle.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
