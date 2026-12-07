@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   windows-installer:
@@ -15,12 +15,27 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install NSIS
         run: choco install nsis --no-progress -y
-      - name: Build staged bundle and installer
+      - name: Build release binary and NSIS installer
         shell: pwsh
-        run: ./scripts/build-installer.ps1
-      - name: Upload installer
+        run: |
+          $env:PATH = "C:\Program Files (x86)\NSIS;C:\Program Files\NSIS;$env:PATH"
+          cargo build --release --manifest-path crates/wiggle-ui/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path packaging/stage -Force | Out-Null
+          Copy-Item crates/wiggle-ui/target/release/wiggle-ui.exe "packaging/stage/Tervixa Wiggle.exe" -Force
+          New-Item -ItemType Directory -Path releases -Force | Out-Null
+          makensis packaging/wiggle.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload installer artifact
         uses: actions/upload-artifact@v4
         with:
           name: tervixa-wiggle-windows
           path: releases/*.exe
           if-no-files-found: error
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Tervixa Wiggle v1.0.0
+          files: releases/*.exe
+          make_latest: true
